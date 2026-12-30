@@ -53,7 +53,7 @@ var T = 0;                 // seconds since page load
 var state = 'menu';        // menu | play | clear | over
 var score = 0, best = 0, lives = 3;
 var mode = 'level', levelIdx = 0, level = null;
-var itemsSliced = 0, bestCombo = 0, clearT = 0;
+var itemsSliced = 0, bestCombo = 0, clearT = 0, rareSliced = 0, timeLeft = 0;
 var newBest = false, overReason = '', overT = 0, overCool = 0;
 var shake = 0, shakeX = 0, shakeY = 0, flash = 0;
 var waveT = 1.0, elapsed = 0;
@@ -509,7 +509,9 @@ function spawnObj(type){
   if(objs.length > 11) return null;
   var bomb = (type === 'bomb');
   if(!bomb && !type){
-    if(elapsed >= RARE_FROM && !rareOnScreen() && Math.random() < RARE_CHANCE) type = RARE_KEY;
+    var rFrom = (mode === 'level' && level && level.rareFrom) ? level.rareFrom : RARE_FROM;
+    var rChance = (mode === 'level' && level && level.rareChance) ? level.rareChance : RARE_CHANCE;
+    if(elapsed >= rFrom && !rareOnScreen() && Math.random() < rChance) type = RARE_KEY;
     else type = pickCandy();
   }
   var r = R * rand(0.94, 1.10);
@@ -595,6 +597,7 @@ function sliceFruit(o, ang){
   var rare = (o.type === RARE_KEY);
   score += pts;
   itemsSliced += 1;
+  if(rare) rareSliced += 1;
   comboCount += 1;
   comboPts += pts;
   comboTimer = 0.42;
@@ -659,18 +662,30 @@ function onMiss(o){
 
 /* ---------------- levels ---------------- */
 var LEVELS = [
-  {target:{kind:'items', value:8},  drops:3, gap0:1.25, gapMin:0.75, gapSlope:0.004, waveAt:14, waveMax:1, bombFrom:99, bombMax:0,    bombBase:0,    bombSlope:0,      s2:20,  s3:40},
-  {target:{kind:'items', value:12}, drops:3, gap0:1.15, gapMin:0.68, gapSlope:0.005, waveAt:12, waveMax:2, bombFrom:99, bombMax:0,    bombBase:0,    bombSlope:0,      s2:30,  s3:55},
-  {target:{kind:'score', value:30}, drops:3, gap0:1.10, gapMin:0.64, gapSlope:0.006, waveAt:10, waveMax:2, bombFrom:99, bombMax:0,    bombBase:0,    bombSlope:0,      s2:45,  s3:70},
-  {target:{kind:'combo', value:4},  drops:3, gap0:1.00, gapMin:0.60, gapSlope:0.006, waveAt:9,  waveMax:2, bombFrom:99, bombMax:0,    bombBase:0,    bombSlope:0,      s2:40,  s3:70},
-  {target:{kind:'items', value:16}, drops:3, gap0:0.98, gapMin:0.58, gapSlope:0.006, waveAt:8,  waveMax:2, bombFrom:20, bombMax:0.10, bombBase:0.05, bombSlope:0.0010, s2:55,  s3:85},
-  {target:{kind:'score', value:60}, drops:3, gap0:0.94, gapMin:0.56, gapSlope:0.007, waveAt:8,  waveMax:2, bombFrom:16, bombMax:0.12, bombBase:0.06, bombSlope:0.0012, s2:80,  s3:120},
-  {target:{kind:'items', value:20}, drops:2, gap0:0.90, gapMin:0.54, gapSlope:0.007, waveAt:7,  waveMax:2, bombFrom:14, bombMax:0.14, bombBase:0.07, bombSlope:0.0012, s2:70,  s3:105},
-  {target:{kind:'combo', value:5},  drops:2, gap0:0.86, gapMin:0.52, gapSlope:0.007, waveAt:7,  waveMax:3, bombFrom:14, bombMax:0.14, bombBase:0.07, bombSlope:0.0012, s2:80,  s3:120},
-  {target:{kind:'score', value:90}, drops:2, gap0:0.82, gapMin:0.50, gapSlope:0.008, waveAt:6,  waveMax:3, bombFrom:12, bombMax:0.16, bombBase:0.08, bombSlope:0.0014, s2:115, s3:165},
-  {target:{kind:'items', value:26}, drops:2, gap0:0.78, gapMin:0.48, gapSlope:0.008, waveAt:6,  waveMax:3, bombFrom:10, bombMax:0.18, bombBase:0.09, bombSlope:0.0014, s2:100, s3:150},
-  {target:{kind:'combo', value:6},  drops:2, gap0:0.74, gapMin:0.46, gapSlope:0.008, waveAt:5,  waveMax:3, bombFrom:10, bombMax:0.18, bombBase:0.09, bombSlope:0.0014, s2:110, s3:160},
-  {target:{kind:'score', value:140},drops:2, gap0:0.70, gapMin:0.44, gapSlope:0.009, waveAt:5,  waveMax:3, bombFrom:8,  bombMax:0.20, bombBase:0.10, bombSlope:0.0016, s2:170, s3:240}
+  {target:{kind:'items', value:8},  drops:3, gap0:1.25, gapMin:0.75, gapSlope:0.004, waveAt:14, waveMax:1, bombFrom:99, bombMax:0,    bombBase:0,    bombSlope:0},
+  {target:{kind:'items', value:12}, drops:3, gap0:1.15, gapMin:0.68, gapSlope:0.005, waveAt:12, waveMax:2, bombFrom:99, bombMax:0,    bombBase:0,    bombSlope:0},
+  {target:{kind:'score', value:30}, drops:3, gap0:1.10, gapMin:0.64, gapSlope:0.006, waveAt:10, waveMax:2, bombFrom:99, bombMax:0,    bombBase:0,    bombSlope:0},
+  {target:{kind:'combo', value:3},  drops:3, gap0:0.72, gapMin:0.50, gapSlope:0.006, waveAt:6,  waveMax:3, bombFrom:99, bombMax:0,    bombBase:0,    bombSlope:0},
+  {target:{kind:'items', value:16}, drops:3, gap0:0.98, gapMin:0.58, gapSlope:0.006, waveAt:8,  waveMax:2, bombFrom:20, bombMax:0.10, bombBase:0.05, bombSlope:0.0010},
+  {target:{kind:'score', value:60}, drops:3, gap0:0.94, gapMin:0.56, gapSlope:0.007, waveAt:8,  waveMax:2, bombFrom:16, bombMax:0.12, bombBase:0.06, bombSlope:0.0012},
+  {target:{kind:'items', value:20}, drops:2, gap0:0.90, gapMin:0.54, gapSlope:0.007, waveAt:7,  waveMax:2, bombFrom:14, bombMax:0.14, bombBase:0.07, bombSlope:0.0012},
+  {target:{kind:'combo', value:5},  drops:2, gap0:0.66, gapMin:0.46, gapSlope:0.007, waveAt:5,  waveMax:3, bombFrom:14, bombMax:0.14, bombBase:0.07, bombSlope:0.0012},
+  {target:{kind:'score', value:90}, drops:2, gap0:0.82, gapMin:0.50, gapSlope:0.008, waveAt:6,  waveMax:3, bombFrom:12, bombMax:0.16, bombBase:0.08, bombSlope:0.0014},
+  {target:{kind:'items', value:26}, drops:2, gap0:0.78, gapMin:0.48, gapSlope:0.008, waveAt:6,  waveMax:3, bombFrom:10, bombMax:0.18, bombBase:0.09, bombSlope:0.0014},
+  {target:{kind:'combo', value:6},  drops:2, gap0:0.74, gapMin:0.46, gapSlope:0.008, waveAt:5,  waveMax:3, bombFrom:10, bombMax:0.18, bombBase:0.09, bombSlope:0.0014},
+  {target:{kind:'score', value:140},drops:2, gap0:0.70, gapMin:0.44, gapSlope:0.009, waveAt:5,  waveMax:3, bombFrom:8,  bombMax:0.20, bombBase:0.10, bombSlope:0.0016},
+  {target:{kind:'items', value:30}, drops:2, gap0:0.68, gapMin:0.42, gapSlope:0.009, waveAt:5,  waveMax:3, bombFrom:8,  bombMax:0.20, bombBase:0.10, bombSlope:0.0016},
+  {target:{kind:'combo', value:6},  drops:2, gap0:0.66, gapMin:0.42, gapSlope:0.009, waveAt:4,  waveMax:3, bombFrom:7,  bombMax:0.22, bombBase:0.11, bombSlope:0.0018},
+  {target:{kind:'items', value:20}, drops:2, gap0:0.70, gapMin:0.44, gapSlope:0.009, waveAt:4,  waveMax:3, bombFrom:6,  bombMax:0.20, bombBase:0.10, bombSlope:0.0018, time:45},
+  {target:{kind:'rare',  value:2},  drops:2, gap0:0.80, gapMin:0.50, gapSlope:0.008, waveAt:5,  waveMax:3, bombFrom:9,  bombMax:0.16, bombBase:0.08, bombSlope:0.0014, rareFrom:1, rareChance:0.16},
+  {target:{kind:'score', value:200},drops:2, gap0:0.64, gapMin:0.40, gapSlope:0.010, waveAt:4,  waveMax:3, bombFrom:6,  bombMax:0.22, bombBase:0.11, bombSlope:0.0018},
+  {target:{kind:'items', value:34}, drops:1, gap0:0.62, gapMin:0.40, gapSlope:0.010, waveAt:4,  waveMax:3, bombFrom:6,  bombMax:0.22, bombBase:0.11, bombSlope:0.0018},
+  {target:{kind:'score', value:120},drops:2, gap0:0.62, gapMin:0.40, gapSlope:0.010, waveAt:4,  waveMax:3, bombFrom:5,  bombMax:0.22, bombBase:0.11, bombSlope:0.0018, time:50},
+  {target:{kind:'combo', value:7},  drops:2, gap0:0.60, gapMin:0.38, gapSlope:0.010, waveAt:4,  waveMax:3, bombFrom:5,  bombMax:0.22, bombBase:0.12, bombSlope:0.0018},
+  {target:{kind:'rare',  value:3},  drops:2, gap0:0.72, gapMin:0.46, gapSlope:0.009, waveAt:4,  waveMax:3, bombFrom:6,  bombMax:0.18, bombBase:0.09, bombSlope:0.0016, rareFrom:1, rareChance:0.18},
+  {target:{kind:'items', value:40}, drops:1, gap0:0.58, gapMin:0.36, gapSlope:0.011, waveAt:3,  waveMax:3, bombFrom:4,  bombMax:0.24, bombBase:0.12, bombSlope:0.0020},
+  {target:{kind:'score', value:260},drops:1, gap0:0.56, gapMin:0.36, gapSlope:0.011, waveAt:3,  waveMax:3, bombFrom:4,  bombMax:0.24, bombBase:0.12, bombSlope:0.0020},
+  {target:{kind:'score', value:320},drops:1, gap0:0.54, gapMin:0.34, gapSlope:0.012, waveAt:3,  waveMax:3, bombFrom:2,  bombMax:0.26, bombBase:0.13, bombSlope:0.0022}
 ];
 
 var prog = loadProg();
@@ -715,7 +730,8 @@ function resetRun(){
   score = 0;
   lives = level ? level.drops : 3;
   elapsed = 0; waveT = 0.85;
-  itemsSliced = 0; bestCombo = 0; clearT = 0;
+  itemsSliced = 0; bestCombo = 0; clearT = 0; rareSliced = 0;
+  timeLeft = level && level.time ? level.time : 0;
   comboCount = 0; comboPts = 0; comboTimer = 0;
   objs.length = 0; halves.length = 0; parts.length = 0;
   pops.length = 0; flashes.length = 0; trail.length = 0;
@@ -745,9 +761,9 @@ function clearLevel(){
   if(comboTimer > 0 && comboCount >= 3) score += comboPts*2;
   comboTimer = 0; comboCount = 0; comboPts = 0;
   state = 'clear'; clearT = 0; overCool = 0.45;
-  var st = 1;
-  if(score >= level.s2) st++;
-  if(score >= level.s3) st++;
+  // stars reward a clean clear: no drops 3, one drop 2, otherwise 1
+  var used = Math.max(0, level.drops - Math.max(0, lives));
+  var st = used === 0 ? 3 : (used === 1 ? 2 : 1);
   prog.stars[levelIdx] = Math.max(prog.stars[levelIdx] || 0, st);
   prog.best[levelIdx] = Math.max(prog.best[levelIdx] || 0, score);
   if(levelIdx+1 < LEVELS.length && levelIdx+1 > prog.unlocked) prog.unlocked = levelIdx+1;
@@ -768,6 +784,7 @@ function checkTarget(){
   var t = level.target, done;
   if(t.kind === 'score') done = score >= t.value;
   else if(t.kind === 'items') done = itemsSliced >= t.value;
+  else if(t.kind === 'rare') done = rareSliced >= t.value;
   else done = bestCombo >= t.value;
   if(done) clearLevel();
 }
@@ -842,6 +859,10 @@ function update(dt){
     }
   }
 
+  if(mode === 'level' && state === 'play' && level && level.time){
+    timeLeft -= dt;
+    if(timeLeft <= 0){ timeLeft = 0; endGame('time'); }
+  }
   if(mode === 'level') checkTarget();
 
   if(shake > 0){
@@ -958,6 +979,7 @@ function targetText(){
   var t = level.target;
   if(t.kind === 'score') return 'SCORE ' + score + ' / ' + t.value;
   if(t.kind === 'items') return 'ITEMS ' + itemsSliced + ' / ' + t.value;
+  if(t.kind === 'rare') return 'PRISMS ' + rareSliced + ' / ' + t.value;
   return 'COMBO ' + bestCombo + ' / ' + t.value;
 }
 
@@ -994,6 +1016,11 @@ function drawHUD(g){
   g.font = '700 ' + Math.max(11, fs*0.32) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.86)';
   g.fillText(targetText(), W/2, y0 + 1 + fs*0.46);
+  if(mode === 'level' && level && level.time){
+    g.font = '700 ' + Math.max(11, fs*0.36) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    g.fillStyle = timeLeft <= 5 ? '#ff6b5a' : 'rgba(255,212,92,0.95)';
+    g.fillText(Math.ceil(timeLeft) + 's', W/2, y0 + 1 + fs*0.92);
+  }
   g.textAlign = 'left';
 
   drawMute(g);
@@ -1026,10 +1053,12 @@ function gridGeom(){
   var cols = 4, rows = Math.ceil(LEVELS.length/cols);
   var gw = Math.min(W*0.80, 900);
   var cw = gw/cols;
-  var ch = Math.min(H*0.16, cw*0.66);
+  var bh = Math.max(34, Math.min(H*0.10, 48));
+  var gy = Math.max(H*0.13, 44 + safe.t);
+  var avail = H - gy - bh - 48 - safe.b;
+  var ch = Math.min(H*0.16, cw*0.66, avail/rows);
   var gx = W/2 - gw/2;
-  var gy = Math.max(H*0.16, 52 + safe.t);
-  return {cols:cols, rows:rows, cw:cw, ch:ch, gx:gx, gy:gy};
+  return {cols:cols, rows:rows, cw:cw, ch:ch, gx:gx, gy:gy, bh:bh};
 }
 function levelRect(i){
   var q = gridGeom();
@@ -1038,9 +1067,9 @@ function levelRect(i){
 }
 function endlessRect(){
   var q = gridGeom();
-  var by = q.gy + q.rows*q.ch + Math.max(8, H*0.02);
-  var bw = Math.min(W*0.40, 200), bh = Math.max(38, Math.min(H*0.11, 52));
-  return {x: W/2 - bw/2, y: Math.min(by, H - bh - 10 - safe.b), w: bw, h: bh};
+  var by = q.gy + q.rows*q.ch + Math.max(6, H*0.015);
+  var bw = Math.min(W*0.40, 200);
+  return {x: W/2 - bw/2, y: Math.min(by, H - q.bh - 8 - safe.b), w: bw, h: q.bh};
 }
 function btnRow(){
   var bw = Math.min(W*0.27, 156), bh = Math.max(40, Math.min(H*0.12, 54));
@@ -1191,7 +1220,7 @@ function drawOver(g){
 
   g.font = '600 ' + Math.max(12, tfs*0.32) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.62)';
-  g.fillText(overReason === 'bomb' ? 'You sliced the bomb.' : 'You dropped too many.', W/2, cy + tfs*1.20);
+  g.fillText(overReason === 'bomb' ? 'You sliced the bomb.' : (overReason === 'time' ? 'Out of time.' : 'You dropped too many.'), W/2, cy + tfs*1.20);
 
   var sfs = Math.max(34, Math.min(H*0.17, 66));
   g.font = '800 ' + sfs + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
@@ -1265,7 +1294,7 @@ function render(){
   drawTrail(ctx);
 
   ctx.textAlign = 'center';
-  for(var m=0;m<pops.length;m++){
+  for(var m=0;m<(state === 'play' ? pops.length : 0);m++){
     var po = pops[m];
     var al3 = Math.min(1, po.life/(po.max*0.5));
     ctx.globalAlpha = al3;
@@ -1436,6 +1465,8 @@ window.KURA = {
   get levelIdx(){ return levelIdx; },
   get items(){ return itemsSliced; },
   get bestCombo(){ return bestCombo; },
+  get rareSliced(){ return rareSliced; },
+  get timeLeft(){ return timeLeft; },
   get prog(){ return prog; },
   get target(){ return targetText(); },
   levelRect: function(i){ return levelRect(i); },
