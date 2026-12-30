@@ -6,12 +6,33 @@
 <meta name="theme-color" content="#0d1014">
 <title>FRUIT STORM</title>
 <style>
-  html,body{margin:0;padding:0;width:100%;height:100%;background:#0d1014;overflow:hidden;}
-  body{-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;width:100%;height:100%;background:#0d1014;overflow:hidden;overscroll-behavior:none;}
+  body{height:100dvh;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;}
   canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair;}
+  #probe{position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;
+    padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);}
+  #rot{position:fixed;inset:0;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+    background:#0d1014;text-align:center;color:#fff;
+    padding:calc(30px + env(safe-area-inset-top,0px)) calc(30px + env(safe-area-inset-right,0px)) calc(30px + env(safe-area-inset-bottom,0px)) calc(30px + env(safe-area-inset-left,0px));}
+  #rot.on{display:flex;}
+  #rot .ic{width:76px;height:76px;flex:0 0 auto;}
+  #rot .ic svg{display:block;width:100%;height:100%;animation:tilt 2.4s ease-in-out infinite;transform-origin:50% 50%;}
+  @keyframes tilt{0%,16%{transform:rotate(0deg);}52%,84%{transform:rotate(-90deg);}100%{transform:rotate(0deg);}}
+  #rot h2{margin:0;font:800 21px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#ff6b3d;letter-spacing:0.02em;}
+  #rot p{margin:0;max-width:22em;color:rgba(255,255,255,0.60);font:600 14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
 </style>
 </head>
 <body>
+<div id="probe"></div>
+<div id="rot" role="status" aria-live="polite">
+  <div class="ic"><svg viewBox="0 0 100 100" fill="none" aria-hidden="true">
+    <rect x="34" y="11" width="32" height="78" rx="7" stroke="#ff6b3d" stroke-width="4"/>
+    <rect x="43" y="17" width="14" height="2.6" rx="1.3" fill="#ff6b3d" opacity="0.55"/>
+    <circle cx="50" cy="83" r="2.8" fill="#ff6b3d" opacity="0.7"/>
+  </svg></div>
+  <h2>Turn your phone sideways</h2>
+  <p id="rotsub">Fruit Storm is played in landscape.</p>
+</div>
 <canvas id="c"></canvas>
 <script>
 (function(){
@@ -81,16 +102,76 @@ function rareOnScreen(){
 }
 
 /* ---------------- resize ---------------- */
+var safe = {t:0, r:0, b:0, l:0};
+var blocked = false;
+var probeEl = document.getElementById('probe');
+var rotEl = document.getElementById('rot');
+var rotSub = document.getElementById('rotsub');
+
+function readSafe(){
+  if(!probeEl) return;
+  try{
+    var cs = getComputedStyle(probeEl);
+    safe.t = parseFloat(cs.paddingTop) || 0;
+    safe.r = parseFloat(cs.paddingRight) || 0;
+    safe.b = parseFloat(cs.paddingBottom) || 0;
+    safe.l = parseFloat(cs.paddingLeft) || 0;
+  }catch(e){}
+}
+
+// the canvas is laid out with 100dvh so it already tracks the phone's browser UI;
+// visualViewport is the fallback when the CSS box has not settled yet
+function viewW(){
+  var vv = window.visualViewport;
+  return Math.max(1, Math.round(cv.clientWidth || (vv ? vv.width : 0) || window.innerWidth || 1));
+}
+function viewH(){
+  var vv = window.visualViewport;
+  return Math.max(1, Math.round(cv.clientHeight || (vv ? vv.height : 0) || window.innerHeight || 1));
+}
+
+// keep a run alive across a rotation: move everything with the frame
+function remap(pw, ph){
+  var sx = W/pw, sy = H/ph, i;
+  for(i=0;i<objs.length;i++){ var o=objs[i]; o.x*=sx; o.y*=sy; o.vx*=sx; o.vy*=sy; }
+  for(i=0;i<halves.length;i++){ var hf=halves[i]; hf.x*=sx; hf.y*=sy; hf.vx*=sx; hf.vy*=sy; }
+  for(i=0;i<parts.length;i++){ var pt=parts[i]; pt.x*=sx; pt.y*=sy; pt.vx*=sx; pt.vy*=sy; }
+  for(i=0;i<pops.length;i++){ pops[i].x*=sx; pops[i].y*=sy; }
+  for(i=0;i<flashes.length;i++){ flashes[i].x*=sx; flashes[i].y*=sy; }
+  for(i=0;i<trail.length;i++){ trail[i].x*=sx; trail[i].y*=sy; }
+}
+
 function resize(){
-  W = Math.max(1, cv.clientWidth || window.innerWidth);
-  H = Math.max(1, cv.clientHeight || window.innerHeight);
+  var pw = W, ph = H;
+  W = viewW();
+  H = viewH();
   DPR = clamp(window.devicePixelRatio || 1, 1, 2);
   cv.width = Math.round(W*DPR);
   cv.height = Math.round(H*DPR);
   R = clamp(Math.min(W,H)*0.075, 26, 52);
   GRAV = H*1.52;
   COUNTER = Math.max(0, Math.min(H*0.07, 64));
+  readSafe();
   buildBG();
+  if(pw > 1 && ph > 1 && (Math.abs(pw-W) > 0.5 || Math.abs(ph-H) > 0.5)) remap(pw, ph);
+  applyOrientation();
+}
+
+// the game wants a wide screen; on a phone held upright show the turn prompt
+function needsLandscape(){
+  return H > W*1.06 && Math.min(W,H) <= 620;
+}
+
+function applyOrientation(){
+  var want = needsLandscape();
+  if(want !== blocked){
+    blocked = want;
+    if(rotEl) rotEl.className = blocked ? 'on' : '';
+    if(!blocked){ last = 0; acc = 0; }
+  }
+  if(rotSub) rotSub.textContent = (state === 'play')
+    ? 'Your run is paused. Turn the phone back to keep playing.'
+    : 'Fruit Storm is played in landscape.';
 }
 
 var bgGrad = null;
@@ -564,6 +645,7 @@ function startGame(){
   pops.length = 0; flashes.length = 0; trail.length = 0;
   shake = 0; flash = 0; newBest = false; overT = 0; overCool = 0;
   ensureAudio();
+  applyOrientation();
   spawnWave();
 }
 
@@ -573,6 +655,7 @@ function endGame(reason){
   overReason = reason;
   overT = 0; overCool = 0.6;
   if(score > best){ best = score; newBest = true; lsSet('fruitstorm.best', String(best)); }
+  applyOrientation();
   if(comboTimer > 0 && comboCount >= 3){ /* combo already banked visually; nothing extra */ }
 }
 
@@ -745,27 +828,28 @@ function roundRect(g,x,y,w,h,r){
   g.closePath();
 }
 
-function muteRect(){ return {x: W-58, y: 12, w: 46, h: 46}; }
+function muteRect(){ return {x: W - 58 - safe.r, y: 12 + safe.t, w: 46, h: 46}; }
 function inMute(x,y){
   var m = muteRect();
   return x>=m.x && x<=m.x+m.w && y>=m.y && y<=m.y+m.h;
 }
 
 function drawHUD(g){
-  var fs = Math.max(24, Math.min(W,H)*0.085);
+  var fs = Math.max(22, Math.min(W,H)*0.085);
+  var x0 = 16 + safe.l, y0 = 12 + safe.t;
   g.textAlign = 'left'; g.textBaseline = 'top';
   g.fillStyle = '#ffffff';
   g.font = '700 ' + fs + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
-  g.fillText(String(score), 16, 12);
+  g.fillText(String(score), x0, y0);
 
   g.font = '600 ' + Math.max(11, fs*0.32) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.55)';
-  g.fillText('BEST ' + best, 18, 16 + fs*1.05);
+  g.fillText('BEST ' + best, x0 + 2, y0 + fs*1.05 + 4);
 
   // lives
   var lr = Math.max(5, R*0.19);
   for(var i=0;i<3;i++){
-    var lx = 18 + i*(lr*2.9) + lr, ly = 16 + fs*1.05 + lr*2.2 + lr;
+    var lx = x0 + 2 + i*(lr*2.9) + lr, ly = y0 + fs*1.05 + 4 + lr*2.2 + lr;
     g.beginPath(); g.arc(lx, ly, lr, 0, TAU);
     if(i < lives){ g.fillStyle = '#e8384a'; g.fill(); }
     else { g.strokeStyle = 'rgba(255,255,255,0.28)'; g.lineWidth = 1.5; g.stroke(); }
@@ -815,23 +899,27 @@ function drawMenu(g){
     g.restore();
   }
   g.textAlign = 'center';
-  var cy = H*0.36;
-  var tfs = Math.max(34, Math.min(W*0.16, 78));
+  var land = W > H*1.15;
+  var tfs = land ? Math.max(24, Math.min(H*0.15, W*0.10)) : Math.max(34, Math.min(W*0.16, 78));
+  var cy = (land ? H*0.10 : H*0.36) + safe.t*0.5;
+  var h1 = Math.max(11, Math.min(tfs*(land?0.26:0.20), W*(land?0.028:0.036)));
+  var h2 = Math.max(10, Math.min(tfs*(land?0.22:0.17), W*(land?0.024:0.030)));
   g.font = '800 ' + tfs + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = '#ffffff';
   g.fillText('FRUIT', W/2, cy);
   g.fillStyle = '#ff6b3d';
   g.fillText('STORM', W/2, cy + tfs*0.98);
 
-  g.font = '600 ' + Math.max(11, Math.min(tfs*0.20, W*0.036)) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.font = '600 ' + h1 + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.62)';
   g.fillText('Swipe to slice. Do not touch the bomb.', W/2, cy + tfs*2.05);
   g.fillStyle = 'rgba(255,212,92,0.72)';
-  g.font = '600 ' + Math.max(10, Math.min(tfs*0.17, W*0.030)) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.font = '600 ' + h2 + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillText('Small fruit scores more. Gold mango is worth 5.', W/2, cy + tfs*2.45);
 
-  var bw = Math.min(W*0.62, 260), bh = Math.max(54, Math.min(W*0.15, 70));
-  var bx = W/2 - bw/2, by = H*0.66;
+  var bw = Math.min(W*0.62, land?236:260), bh = Math.max(52, Math.min(W*0.15, land?62:70));
+  var bx = W/2 - bw/2;
+  var by = land ? Math.max(cy + tfs*2.45 + h2*3.0, H*0.60) : H*0.66;
   var pulse = 0.5 + 0.5*Math.sin(T*3);
   g.fillStyle = 'rgba(255,107,61,' + (0.85 + 0.15*pulse) + ')';
   roundRect(g, bx, by, bw, bh, bh/2); g.fill();
@@ -841,9 +929,9 @@ function drawMenu(g){
   g.fillText('PLAY', W/2, by + bh/2 + 1);
 
   g.textBaseline = 'top';
-  g.font = '600 ' + Math.max(11, tfs*0.20) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.font = '600 ' + Math.max(11, h1*0.95) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.45)';
-  g.fillText('BEST ' + best, W/2, by + bh + 26);
+  g.fillText('BEST ' + best, W/2, by + bh + (land?16:26));
   g.textAlign = 'left';
 }
 
@@ -851,30 +939,32 @@ function drawOver(g){
   g.fillStyle = 'rgba(8,10,13,0.66)';
   g.fillRect(0,0,W,H);
   g.textAlign = 'center';
-  var tfs = Math.max(28, Math.min(W*0.11, 58));
-  var cy = H*0.28;
+  var land = W > H*1.15;
+  var tfs = land ? Math.max(22, Math.min(H*0.11, 46)) : Math.max(28, Math.min(W*0.11, 58));
+  var cy = (land ? H*0.09 : H*0.28) + safe.t*0.5;
   g.font = '800 ' + tfs + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = '#ff6b3d';
   g.fillText('RUN OVER', W/2, cy);
 
-  g.font = '600 ' + Math.max(12, tfs*0.30) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.font = '600 ' + Math.max(12, tfs*0.32) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.62)';
   g.fillText(overReason === 'bomb' ? 'You sliced the bomb.' : 'Three fruit dropped.', W/2, cy + tfs*1.25);
 
-  var sfs = Math.max(40, Math.min(W*0.20, 96));
+  var sfs = land ? Math.max(34, Math.min(H*0.17, 66)) : Math.max(40, Math.min(W*0.20, 96));
+  var sy = land ? H*0.34 : H*0.47;
   g.font = '800 ' + sfs + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = '#ffffff';
-  g.fillText(String(score), W/2, H*0.47);
+  g.fillText(String(score), W/2, sy);
 
-  g.font = '600 ' + Math.max(12, tfs*0.30) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.font = '600 ' + Math.max(12, tfs*0.32) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = newBest ? '#ffd45c' : 'rgba(255,255,255,0.55)';
-  g.fillText(newBest ? 'NEW BEST' : ('BEST ' + best), W/2, H*0.47 + sfs*1.05);
+  g.fillText(newBest ? 'NEW BEST' : ('BEST ' + best), W/2, sy + sfs*1.05);
 
   if(overCool <= 0){
     var pulse = 0.5 + 0.5*Math.sin(T*3.4);
     g.fillStyle = 'rgba(255,255,255,' + (0.35 + 0.4*pulse) + ')';
-    g.font = '700 ' + Math.max(14, tfs*0.34) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
-    g.fillText('TAP TO PLAY AGAIN', W/2, H*0.72);
+    g.font = '700 ' + Math.max(14, tfs*0.36) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    g.fillText('TAP TO PLAY AGAIN', W/2, land ? H*0.82 : H*0.72);
   }
   g.textAlign = 'left';
 }
@@ -961,7 +1051,7 @@ function render(){
 /* ---------------- loop ---------------- */
 var last = 0, acc = 0, paused = false;
 function frame(now){
-  if(paused){ last = now; acc = 0; requestAnimationFrame(frame); return; }
+  if(paused || blocked){ last = now; acc = 0; requestAnimationFrame(frame); return; }
   if(!last) last = now;
   var dt = (now - last)/1000;
   last = now;
@@ -1034,7 +1124,16 @@ document.addEventListener('visibilitychange', function(){ last = 0; acc = 0; });
 function boot(){
   resize();
   window.addEventListener('resize', function(){ resize(); });
-  window.addEventListener('orientationchange', function(){ setTimeout(resize, 120); });
+  window.addEventListener('orientationchange', function(){ setTimeout(resize, 60); setTimeout(resize, 320); });
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize', function(){ resize(); });
+    window.visualViewport.addEventListener('scroll', function(){ resize(); });
+  }
+  try{
+    if(screen.orientation && screen.orientation.addEventListener){
+      screen.orientation.addEventListener('change', function(){ setTimeout(resize, 60); });
+    }
+  }catch(e){}
   requestAnimationFrame(frame);
 }
 boot();
@@ -1049,6 +1148,9 @@ window.KURA = {
   get overReason(){ return overReason; },
   get elapsed(){ return elapsed; },
   get muted(){ return muted; },
+  get blocked(){ return blocked; },
+  get safe(){ return {t:safe.t, r:safe.r, b:safe.b, l:safe.l}; },
+  resize: function(){ resize(); },
   pts: function(t){ return (FRUIT[t] && FRUIT[t].pts) || 1; },
   rareKey: RARE_KEY,
   get W(){ return W; }, get H(){ return H; }, get R(){ return R; },
