@@ -34,7 +34,7 @@ var score = 0, best = 0, lives = 3;
 var newBest = false, overReason = '', overT = 0, overCool = 0;
 var shake = 0, shakeX = 0, shakeY = 0, flash = 0;
 var waveT = 1.0, elapsed = 0;
-var comboCount = 0, comboTimer = 0, lastSliceX = 0, lastSliceY = 0;
+var comboCount = 0, comboPts = 0, comboTimer = 0, lastSliceX = 0, lastSliceY = 0;
 
 var objs = [], halves = [], parts = [], pops = [], flashes = [], trail = [];
 var muted = false, actx = null, master = null, _nb = null;
@@ -56,14 +56,29 @@ function pick(a){ return a[(Math.random()*a.length)|0]; }
 /* ---------------- fruit table ----------------
    c1 body, c2 rim, flesh cut face, ca/cb core ellipse for the cut clip */
 var FRUIT = {
-  watermelon: {c1:'#1e6b31', c2:'#124a22', flesh:'#e8384a', seed:'#241014', ca:1.00, cb:0.98, hit:1.00},
-  orange:     {c1:'#e2801c', c2:'#b35c0c', flesh:'#f7b45c', seed:'#fff3d6', ca:1.00, cb:1.00, hit:1.00},
-  apple:      {c1:'#cf2b30', c2:'#941a20', flesh:'#f3e7c9', seed:'#5a3a1e', ca:0.92, cb:0.92, hit:0.98},
-  banana:     {c1:'#e9c53b', c2:'#b8931d', flesh:'#f6ecc0', seed:'#8a6b18', ca:1.05, cb:0.55, hit:1.30},
-  kiwi:       {c1:'#8a6a44', c2:'#5d452a', flesh:'#8fc63d', seed:'#1d2a12', ca:0.95, cb:0.95, hit:0.98},
-  pear:       {c1:'#cbcf44', c2:'#8f9420', flesh:'#f2eecb', seed:'#6b5a20', ca:0.86, cb:1.02, hit:1.05}
+  watermelon: {c1:'#1e6b31', c2:'#124a22', flesh:'#e8384a', seed:'#241014', ca:1.00, cb:0.98, hit:1.00, pts:1, w:22},
+  orange:     {c1:'#e2801c', c2:'#b35c0c', flesh:'#f7b45c', seed:'#fff3d6', ca:1.00, cb:1.00, hit:1.00, pts:1, w:22},
+  apple:      {c1:'#cf2b30', c2:'#941a20', flesh:'#f3e7c9', seed:'#5a3a1e', ca:0.92, cb:0.92, hit:0.98, pts:1, w:20},
+  banana:     {c1:'#e9c53b', c2:'#b8931d', flesh:'#f6ecc0', seed:'#8a6b18', ca:1.05, cb:0.55, hit:1.30, pts:2, w:13},
+  pear:       {c1:'#cbcf44', c2:'#8f9420', flesh:'#f2eecb', seed:'#6b5a20', ca:0.86, cb:1.02, hit:1.05, pts:2, w:13},
+  kiwi:       {c1:'#8a6a44', c2:'#5d452a', flesh:'#8fc63d', seed:'#1d2a12', ca:0.95, cb:0.95, hit:0.98, pts:3, w:7},
+  mango:      {c1:'#f2b01e', c2:'#b57706', flesh:'#ffdf8e', seed:'#7d4a10', ca:1.00, cb:0.86, hit:1.08, pts:5, w:0}
 };
-var FRUIT_KEYS = ['watermelon','orange','apple','banana','kiwi','pear'];
+var FRUIT_KEYS = ['watermelon','orange','apple','banana','pear','kiwi'];
+var RARE_KEY = 'mango';
+var RARE_CHANCE = 0.06, RARE_FROM = 6;
+
+function pickFruit(){
+  var tot = 0, i;
+  for(i=0;i<FRUIT_KEYS.length;i++) tot += FRUIT[FRUIT_KEYS[i]].w;
+  var r = Math.random()*tot;
+  for(i=0;i<FRUIT_KEYS.length;i++){ r -= FRUIT[FRUIT_KEYS[i]].w; if(r <= 0) return FRUIT_KEYS[i]; }
+  return FRUIT_KEYS[0];
+}
+function rareOnScreen(){
+  for(var i=0;i<objs.length;i++) if(objs[i].type === RARE_KEY) return true;
+  return false;
+}
 
 /* ---------------- resize ---------------- */
 function resize(){
@@ -145,6 +160,25 @@ function sfxCombo(n){
     o.connect(g); g.connect(master); o.start(t); o.stop(t+0.2);
   }catch(e){}
 }
+function sfxRare(){
+  if(!actx || muted) return;
+  var t = actx.currentTime;
+  try{
+    for(var i=0;i<3;i++){
+      var o = actx.createOscillator(); o.type='triangle';
+      var f0 = 880 * Math.pow(1.26, i);
+      var st = t + i*0.055;
+      o.frequency.setValueAtTime(f0, st);
+      var g = actx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.10, st+0.008);
+      g.gain.exponentialRampToValueAtTime(0.0005, st+0.20);
+      o.connect(g); g.connect(master);
+      o.start(st); o.stop(st+0.22);
+    }
+  }catch(e){}
+}
+
 function sfxBomb(){
   if(!actx || muted) return;
   var t = actx.currentTime;
@@ -286,6 +320,54 @@ function drawFruit(g, type, r){
       g.beginPath(); g.ellipse(r*0.30,-r*1.16,r*0.24,r*0.11,-0.5,0,TAU); g.fill();
       break;
     }
+    case 'mango': {
+      // golden mango: fat teardrop, warm gradient, red blush, own leaf
+      var mg = g.createLinearGradient(-r*0.8,-r*0.9, r*0.7,r*0.9);
+      mg.addColorStop(0,'#ffd45e');
+      mg.addColorStop(0.45,'#f2b01e');
+      mg.addColorStop(1,'#d98b08');
+      g.fillStyle = mg;
+      g.beginPath();
+      g.moveTo(-r*0.16,-r*1.04);
+      g.bezierCurveTo(r*0.58,-r*1.02, r*0.84,-r*0.16, r*0.54,r*0.54);
+      g.bezierCurveTo(r*0.32,r*1.04, -r*0.32,r*1.04, -r*0.54,r*0.54);
+      g.bezierCurveTo(-r*0.84,-r*0.16, -r*0.58,-r*1.02, -r*0.16,-r*1.04);
+      g.closePath(); g.fill();
+      g.strokeStyle = 'rgba(255,236,150,0.55)'; g.lineWidth = Math.max(2, r*0.10); g.stroke();
+      g.strokeStyle = f.c2; g.lineWidth = Math.max(1.4, r*0.05); g.stroke();
+      g.fillStyle = 'rgba(226,64,36,0.42)';
+      g.beginPath(); g.ellipse(r*0.36,-r*0.22,r*0.26,r*0.36,0.45,0,TAU); g.fill();
+      g.fillStyle = 'rgba(255,255,255,0.42)';
+      g.beginPath(); g.ellipse(-r*0.32,-r*0.36,r*0.20,r*0.13,-0.8,0,TAU); g.fill();
+      g.strokeStyle = '#6b4a26'; g.lineWidth = Math.max(2, r*0.08); g.lineCap='round';
+      g.beginPath(); g.moveTo(-r*0.14,-r*1.02); g.quadraticCurveTo(-r*0.12,-r*1.22, -r*0.02,-r*1.30); g.stroke();
+      g.fillStyle = '#3f8a34';
+      g.beginPath(); g.ellipse(r*0.22,-r*1.20,r*0.26,r*0.11,-0.5,0,TAU); g.fill();
+      break;
+    }
+  }
+}
+
+function drawRareGlow(g, r){
+  var p = 0.5 + 0.5*Math.sin(T*4.2);
+  var rad = r*(1.55 + 0.14*p);
+  var grd = g.createRadialGradient(0,0, r*0.55, 0,0, rad);
+  grd.addColorStop(0,'rgba(255,214,92,0)');
+  grd.addColorStop(0.62,'rgba(255,206,70,' + (0.20 + 0.10*p).toFixed(3) + ')');
+  grd.addColorStop(1,'rgba(255,190,40,0)');
+  g.fillStyle = grd;
+  g.beginPath(); g.arc(0,0,rad,0,TAU); g.fill();
+
+  g.fillStyle = 'rgba(255,246,206,' + (0.55 + 0.35*p).toFixed(3) + ')';
+  var s = Math.max(1.6, r*0.11), s2 = s*0.34;
+  for(var i=0;i<4;i++){
+    var a = T*1.6 + i*(TAU/4);
+    var rr = r*(1.20 + 0.10*p);
+    var sx = Math.cos(a)*rr, sy = Math.sin(a)*rr;
+    g.beginPath();
+    g.moveTo(sx, sy-s); g.lineTo(sx+s2, sy-s2); g.lineTo(sx+s, sy); g.lineTo(sx+s2, sy+s2);
+    g.lineTo(sx, sy+s); g.lineTo(sx-s2, sy+s2); g.lineTo(sx-s, sy); g.lineTo(sx-s2, sy-s2);
+    g.closePath(); g.fill();
   }
 }
 
@@ -333,7 +415,10 @@ function newDetail(){
 function spawnObj(type){
   if(objs.length > 11) return null;
   var bomb = (type === 'bomb');
-  if(!bomb && !type) type = pick(FRUIT_KEYS);
+  if(!bomb && !type){
+    if(elapsed >= RARE_FROM && !rareOnScreen() && Math.random() < RARE_CHANCE) type = RARE_KEY;
+    else type = pickFruit();
+  }
   var r = R * rand(0.94, 1.10);
   var f = bomb ? null : FRUIT[type];
   var o = {
@@ -405,8 +490,11 @@ function doSlice(x0,y0,x1,y1){
 
 function sliceFruit(o, ang){
   var f = FRUIT[o.type];
-  score += 1;
+  var pts = f.pts || 1;
+  var rare = (o.type === RARE_KEY);
+  score += pts;
   comboCount += 1;
+  comboPts += pts;
   comboTimer = 0.42;
   lastSliceX = o.x; lastSliceY = o.y;
 
@@ -438,8 +526,12 @@ function sliceFruit(o, ang){
       c: (i%3===0 ? f.flesh : (i%3===1 ? f.c1 : f.seed))
     });
   }
-  pops.push({x:o.x, y:o.y - o.r*1.1, txt:'+1', life:0.7, max:0.7, c:'#ffffff', size:Math.max(15, R*0.52)});
-  sfxSlice();
+  pops.push({x:o.x, y:o.y - o.r*1.1, txt:'+'+pts, life: rare?0.95:0.7, max: rare?0.95:0.7,
+             c: rare?'#ffd45c':(pts>=3?'#bdf07a':'#ffffff'), size:Math.max(15, R*(rare?0.72:(pts>=3?0.60:0.52)))});
+  if(rare){
+    pops.push({x:o.x, y:o.y - o.r*1.9, txt:'RARE', life:0.95, max:0.95, c:'#ffe9a8', size:Math.max(13, R*0.44)});
+    sfxRare();
+  } else sfxSlice();
 }
 
 function bombHit(o){
@@ -467,7 +559,7 @@ function onMiss(o){
 function startGame(){
   state = 'play';
   score = 0; lives = 3; elapsed = 0; waveT = 0.85;
-  comboCount = 0; comboTimer = 0;
+  comboCount = 0; comboPts = 0; comboTimer = 0;
   objs.length = 0; halves.length = 0; parts.length = 0;
   pops.length = 0; flashes.length = 0; trail.length = 0;
   shake = 0; flash = 0; newBest = false; overT = 0; overCool = 0;
@@ -543,13 +635,13 @@ function update(dt){
     comboTimer -= dt;
     if(comboTimer <= 0){
       if(comboCount >= 3){
-        var bonus = comboCount*2;
+        var bonus = comboPts*2;
         score += bonus;
         pops.push({x:lastSliceX, y:lastSliceY - R*1.6, txt:'COMBO x'+comboCount+'  +'+bonus,
                    life:1.0, max:1.0, c:'#ffd45c', size:Math.max(16, R*0.58)});
         sfxCombo(comboCount);
       }
-      comboCount = 0;
+      comboCount = 0; comboPts = 0;
     }
   }
 
@@ -603,6 +695,16 @@ function drawHalf(g, h){
       g.ellipse(sd[0]*h.r*1.15, fy + th*0.55, Math.max(1, h.r*0.05), Math.max(1.2, h.r*0.07), 0, 0, TAU);
       g.fill();
     }
+  }
+  if(h.type === 'mango'){
+    g.fillStyle = f.seed;
+    g.beginPath();
+    g.ellipse(0, fy + th*0.5, Math.max(4, h.r*0.34), Math.max(1.4, h.r*0.075), 0, 0, TAU);
+    g.fill();
+    g.fillStyle = 'rgba(255,236,168,0.55)';
+    g.beginPath();
+    g.ellipse(0, fy + th*0.5, Math.max(2.4, h.r*0.20), Math.max(1, h.r*0.035), 0, 0, TAU);
+    g.fill();
   }
   g.restore();
 
@@ -724,6 +826,9 @@ function drawMenu(g){
   g.font = '600 ' + Math.max(11, Math.min(tfs*0.20, W*0.036)) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.62)';
   g.fillText('Swipe to slice. Do not touch the bomb.', W/2, cy + tfs*2.05);
+  g.fillStyle = 'rgba(255,212,92,0.72)';
+  g.font = '600 ' + Math.max(10, Math.min(tfs*0.17, W*0.030)) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.fillText('Small fruit scores more. Gold mango is worth 5.', W/2, cy + tfs*2.45);
 
   var bw = Math.min(W*0.62, 260), bh = Math.max(54, Math.min(W*0.15, 70));
   var bx = W/2 - bw/2, by = H*0.66;
@@ -788,7 +893,10 @@ function render(){
     ctx.translate(o.x, o.y);
     ctx.rotate(o.rot);
     if(o.bomb) drawBomb(ctx, o.r, T);
-    else drawFruit(ctx, o.type, o.r);
+    else {
+      if(o.type === RARE_KEY) drawRareGlow(ctx, o.r);
+      drawFruit(ctx, o.type, o.r);
+    }
     ctx.restore();
   }
 
@@ -937,6 +1045,12 @@ window.KURA = {
   get score(){ return score; },
   get lives(){ return lives; },
   get best(){ return best; },
+  get comboPts(){ return comboPts; },
+  get overReason(){ return overReason; },
+  get elapsed(){ return elapsed; },
+  get muted(){ return muted; },
+  pts: function(t){ return (FRUIT[t] && FRUIT[t].pts) || 1; },
+  rareKey: RARE_KEY,
   get W(){ return W; }, get H(){ return H; }, get R(){ return R; },
   objects: objs, halves: halves, particles: parts, pops: pops,
   start: startGame,
