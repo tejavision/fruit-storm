@@ -53,7 +53,7 @@ var T = 0;                 // seconds since page load
 var state = 'menu';        // menu | play | clear | over
 var score = 0, best = 0, lives = 3;
 var mode = 'level', levelIdx = 0, level = null;
-var itemsSliced = 0, bestCombo = 0, clearT = 0, rareSliced = 0, timeLeft = 0;
+var itemsSliced = 0, bestCombo = 0, clearT = 0, rareSliced = 0, timeLeft = 0, introT = 0;
 var newBest = false, overReason = '', overT = 0, overCool = 0;
 var shake = 0, shakeX = 0, shakeY = 0, flash = 0;
 var waveT = 1.0, elapsed = 0;
@@ -726,7 +726,9 @@ function sfxClear(){
 
 /* ---------------- game flow ---------------- */
 function resetRun(){
-  state = 'play';
+  var carded = (mode === 'level' && level);
+  state = carded ? 'intro' : 'play';
+  introT = carded ? 1.8 : 0;
   score = 0;
   lives = level ? level.drops : 3;
   elapsed = 0; waveT = 0.85;
@@ -738,7 +740,21 @@ function resetRun(){
   shake = 0; flash = 0; newBest = false; overT = 0; overCool = 0;
   ensureAudio();
   applyOrientation();
+  if(!carded) spawnWave();
+}
+function beginPlay(){
+  if(state !== 'intro') return;
+  state = 'play'; introT = 0; waveT = 0.85;
   spawnWave();
+}
+function targetHuman(){
+  var t = level.target, str;
+  if(t.kind === 'score') str = 'Score ' + t.value + ' points';
+  else if(t.kind === 'items') str = 'Slice ' + t.value + ' candies';
+  else if(t.kind === 'rare') str = 'Slice ' + t.value + ' gold prisms';
+  else str = 'Cut ' + t.value + ' in one swipe';
+  if(level.time) str += ' in ' + level.time + ' seconds';
+  return str;
 }
 function startLevel(i){
   i = clamp(i|0, 0, LEVELS.length-1);
@@ -792,6 +808,11 @@ function checkTarget(){
 /* ---------------- update ---------------- */
 function update(dt){
   T += dt;
+
+  if(state === 'intro'){
+    introT -= dt;
+    if(introT <= 0) beginPlay();
+  }
 
   if(state === 'play'){
     elapsed += dt;
@@ -1194,6 +1215,33 @@ function drawMenu(g){
   g.textAlign = 'left';
 }
 
+function drawIntro(g){
+  var land = W > H*1.15;
+  g.fillStyle = 'rgba(8,10,13,0.82)';
+  g.fillRect(0,0,W,H);
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  var tfs = land ? Math.max(20, Math.min(H*0.11, 44)) : Math.max(26, Math.min(W*0.10, 54));
+  var cy = Math.max(H*0.12, (H - tfs*2.6)/2) + safe.t*0.5;
+  g.font = '700 ' + Math.max(11, tfs*0.34) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.fillStyle = '#ff6b3d';
+  g.fillText('LEVEL ' + (levelIdx+1), W/2, cy);
+  g.font = '800 ' + tfs + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.fillStyle = '#ffffff';
+  g.fillText(level.name, W/2, cy + tfs*0.52);
+  g.font = '600 ' + Math.max(12, tfs*0.36) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.fillStyle = 'rgba(255,255,255,0.80)';
+  g.fillText(targetHuman(), W/2, cy + tfs*1.62);
+  g.font = '600 ' + Math.max(11, tfs*0.30) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.fillStyle = 'rgba(255,255,255,0.46)';
+  g.fillText(level.drops === 1 ? 'One drop ends the run' : (level.drops + ' drops allowed'), W/2, cy + tfs*2.02);
+  var bw = Math.min(W*0.34, 220), bx = W/2 - bw/2, by = cy + tfs*2.48;
+  g.fillStyle = 'rgba(255,255,255,0.14)';
+  roundRect(g, bx, by, bw, 3, 2); g.fill();
+  g.fillStyle = '#ff6b3d';
+  roundRect(g, bx, by, bw*Math.max(0, Math.min(1, 1 - introT/1.8)), 3, 2); g.fill();
+  g.textAlign = 'left';
+}
+
 function drawClear(g){
   g.fillStyle = 'rgba(8,10,13,0.88)';
   g.fillRect(0,0,W,H);
@@ -1340,6 +1388,7 @@ function render(){
   }
 
   if(state === 'play') drawHUD(ctx);
+  if(state === 'intro') drawIntro(ctx);
   if(state === 'menu') drawMenu(ctx);
   if(state === 'clear') drawClear(ctx);
   if(state === 'over') drawOver(ctx);
@@ -1376,6 +1425,7 @@ cv.addEventListener('pointerdown', function(e){
   ensureAudio();
   var p = evPos(e);
   if(inMute(p.x, p.y)){ toggleMute(); return; }
+  if(state === 'intro'){ beginPlay(); return; }
   if(state === 'menu'){
     for(var i=0;i<LEVELS.length;i++){
       if(inRect(levelRect(i), p.x, p.y)){ if(i <= prog.unlocked) startLevel(i); return; }
@@ -1435,6 +1485,7 @@ document.addEventListener('gesturestart', function(e){ e.preventDefault(); });
 window.addEventListener('keydown', function(e){
   var k = e.key.toLowerCase();
   if(k === 'm'){ toggleMute(); }
+  else if(state === 'intro' && (k === ' ' || k === 'enter')){ beginPlay(); e.preventDefault(); }
   else if(k === ' ' || k === 'enter'){
     if(overCool <= 0){
       if(state === 'menu'){ startLevel(nextLevelIdx()); }
@@ -1496,6 +1547,10 @@ window.KURA = {
   get bestCombo(){ return bestCombo; },
   get rareSliced(){ return rareSliced; },
   get timeLeft(){ return timeLeft; },
+  get introT(){ return introT; },
+  targetHuman: function(){ return level ? targetHuman() : ''; },
+  skipIntro: beginPlay,
+  startLevelNow: function(i){ var ok = startLevel(i); if(ok) beginPlay(); return ok; },
   get prog(){ return prog; },
   get target(){ return targetText(); },
   levelRect: function(i){ return levelRect(i); },
