@@ -53,7 +53,7 @@ var T = 0;                 // seconds since page load
 var state = 'menu';        // menu | play | clear | over
 var score = 0, best = 0, lives = 3;
 var mode = 'level', levelIdx = 0, level = null;
-var itemsSliced = 0, bestCombo = 0, clearT = 0, rareSliced = 0, timeLeft = 0, introT = 0;
+var itemsSliced = 0, bestCombo = 0, clearT = 0, rareSliced = 0, timeLeft = 0, introT = 0, powerSliced = 0;
 var slowT = 0, slowCool = 0;
 var freezeT = 0, dblT = 0, shield = 0;
 var pl = null, plOut = null, coinsWon = 0;
@@ -559,8 +559,12 @@ function spawnObj(type){
     var rFrom = (mode === 'level' && level && level.rareFrom) ? level.rareFrom : RARE_FROM;
     var rChance = (mode === 'level' && level && level.rareChance) ? level.rareChance : RARE_CHANCE;
     if(elapsed >= rFrom && !rareOnScreen() && Math.random() < rChance) type = RARE_KEY;
-    else if(elapsed >= 8 && !powerOnScreen() && Math.random() < 0.05) type = 'power';
-    else type = pickCandy();
+    else {
+      var pFrom = (mode === 'level' && level && level.powerFrom) ? level.powerFrom : 8;
+      var pChance = (mode === 'level' && level && level.powerChance) ? level.powerChance : 0.05;
+      if(elapsed >= pFrom && !powerOnScreen() && Math.random() < pChance) type = 'power';
+      else type = pickCandy();
+    }
   }
   var r = R * rand(0.94, 1.10);
   var f = bomb ? null : (type === 'power' ? {hit:1.10} : CANDY[type]);
@@ -692,6 +696,7 @@ function sliceFruit(o, ang){
 }
 
 function applyPower(kind, x, y){
+  powerSliced += 1;
   var label, col;
   if(kind === 'freeze'){ freezeT = 2.6; label = 'FREEZE'; col = '#9fe6ff'; }
   else if(kind === 'double'){ dblT = 8; label = 'DOUBLE POINTS'; col = '#ffd45c'; }
@@ -783,7 +788,19 @@ var LEVELS = [
   {name:'PRISM TRIO', target:{kind:'rare',  value:3},  drops:2, gap0:0.72, gapMin:0.46, gapSlope:0.009, waveAt:4,  waveMax:3, bombFrom:6,  bombMax:0.18, bombBase:0.09, bombSlope:0.0016, rareFrom:1, rareChance:0.18},
   {name:'NO ROOM', target:{kind:'items', value:40}, drops:1, gap0:0.58, gapMin:0.36, gapSlope:0.011, waveAt:3,  waveMax:3, bombFrom:4,  bombMax:0.24, bombBase:0.12, bombSlope:0.0020},
   {name:'LAST PUSH', target:{kind:'score', value:260},drops:1, gap0:0.56, gapMin:0.36, gapSlope:0.011, waveAt:3,  waveMax:3, bombFrom:4,  bombMax:0.24, bombBase:0.12, bombSlope:0.0020},
-  {name:'FINAL STORM', target:{kind:'score', value:320},drops:1, gap0:0.54, gapMin:0.34, gapSlope:0.012, waveAt:3,  waveMax:3, bombFrom:2,  bombMax:0.26, bombBase:0.13, bombSlope:0.0022}
+  {name:'FINAL STORM', target:{kind:'score', value:320},drops:1, gap0:0.54, gapMin:0.34, gapSlope:0.012, waveAt:3,  waveMax:3, bombFrom:2,  bombMax:0.26, bombBase:0.13, bombSlope:0.0022},
+  {name:'COMBO EIGHT', target:{kind:'combo', value:8}, drops:2, gap0:0.52, gapMin:0.34, gapSlope:0.012, waveAt:3, waveMax:3, bombFrom:4, bombMax:0.22, bombBase:0.10, bombSlope:0.0018},
+  {name:'POWER PLAY', target:{kind:'power', value:3}, drops:2, gap0:0.58, gapMin:0.38, gapSlope:0.011, waveAt:4, waveMax:3, bombFrom:8, bombMax:0.16, bombBase:0.08, bombSlope:0.0014, powerFrom:2, powerChance:0.16},
+  {name:'NO ROOM', target:{kind:'items', value:46}, drops:1, gap0:0.50, gapMin:0.34, gapSlope:0.012, waveAt:3, waveMax:3, bombFrom:4, bombMax:0.24, bombBase:0.11, bombSlope:0.0018},
+  {name:'CLOCKWORK', target:{kind:'score', value:200}, drops:2, gap0:0.50, gapMin:0.34, gapSlope:0.012, waveAt:3, waveMax:3, bombFrom:5, bombMax:0.22, bombBase:0.10, bombSlope:0.0018, time:40},
+  {name:'PRISM STORM', target:{kind:'rare', value:4}, drops:2, gap0:0.56, gapMin:0.36, gapSlope:0.011, waveAt:4, waveMax:3, bombFrom:5, bombMax:0.20, bombBase:0.09, bombSlope:0.0016, rareFrom:1, rareChance:0.20},
+  {name:'TIGHT', target:{kind:'items', value:50}, drops:1, gap0:0.48, gapMin:0.32, gapSlope:0.013, waveAt:3, waveMax:3, bombFrom:3, bombMax:0.24, bombBase:0.11, bombSlope:0.0018},
+  {name:'COMBO NINE', target:{kind:'combo', value:9}, drops:2, gap0:0.48, gapMin:0.32, gapSlope:0.013, waveAt:3, waveMax:3, bombFrom:4, bombMax:0.22, bombBase:0.10, bombSlope:0.0018},
+  {name:'DOUBLE TROUBLE', target:{kind:'score', value:380}, drops:2, gap0:0.50, gapMin:0.34, gapSlope:0.012, waveAt:3, waveMax:3, bombFrom:2, bombMax:0.26, bombBase:0.12, bombSlope:0.0020},
+  {name:'PRISM CLOCK', target:{kind:'rare', value:5}, drops:2, gap0:0.54, gapMin:0.34, gapSlope:0.012, waveAt:4, waveMax:3, bombFrom:6, bombMax:0.18, bombBase:0.09, bombSlope:0.0016, rareFrom:1, rareChance:0.18, time:45},
+  {name:'GAUNTLET', target:{kind:'items', value:56}, drops:1, gap0:0.46, gapMin:0.32, gapSlope:0.013, waveAt:3, waveMax:3, bombFrom:2, bombMax:0.26, bombBase:0.12, bombSlope:0.0020},
+  {name:'COMBO TEN', target:{kind:'combo', value:10}, drops:2, gap0:0.44, gapMin:0.30, gapSlope:0.014, waveAt:3, waveMax:3, bombFrom:3, bombMax:0.24, bombBase:0.11, bombSlope:0.0018},
+  {name:'THE LAST ONE', target:{kind:'score', value:460}, drops:1, gap0:0.44, gapMin:0.30, gapSlope:0.014, waveAt:3, waveMax:3, bombFrom:0, bombMax:0.28, bombBase:0.12, bombSlope:0.0022}
 ];
 
 var BLADES = [
@@ -846,7 +863,7 @@ function resetRun(){
   score = 0;
   lives = level ? level.drops : 3;
   elapsed = 0; waveT = 0.85;
-  itemsSliced = 0; bestCombo = 0; clearT = 0; rareSliced = 0;
+  itemsSliced = 0; bestCombo = 0; clearT = 0; rareSliced = 0; powerSliced = 0;
   timeLeft = level && level.time ? level.time : 0;
   comboCount = 0; comboPts = 0; comboTimer = 0;
   slowT = 0; slowCool = 0;
@@ -869,6 +886,7 @@ function targetHuman(){
   if(t.kind === 'score') str = 'Score ' + t.value + ' points';
   else if(t.kind === 'items') str = 'Slice ' + t.value + ' candies';
   else if(t.kind === 'rare') str = 'Slice ' + t.value + ' gold prisms';
+  else if(t.kind === 'power') str = 'Slice ' + t.value + ' power-ups';
   else str = 'Cut ' + t.value + ' in one swipe';
   if(level.time) str += ' in ' + level.time + ' seconds';
   return str;
@@ -927,6 +945,7 @@ function checkTarget(){
   if(t.kind === 'score') done = score >= t.value;
   else if(t.kind === 'items') done = itemsSliced >= t.value;
   else if(t.kind === 'rare') done = rareSliced >= t.value;
+  else if(t.kind === 'power') done = powerSliced >= t.value;
   else done = bestCombo >= t.value;
   if(done) clearLevel();
 }
@@ -1143,6 +1162,7 @@ function targetText(){
   if(t.kind === 'score') return 'SCORE ' + score + ' / ' + t.value;
   if(t.kind === 'items') return 'ITEMS ' + itemsSliced + ' / ' + t.value;
   if(t.kind === 'rare') return 'PRISMS ' + rareSliced + ' / ' + t.value;
+  if(t.kind === 'power') return 'POWER-UPS ' + powerSliced + ' / ' + t.value;
   return 'COMBO ' + bestCombo + ' / ' + t.value;
 }
 
@@ -1232,7 +1252,7 @@ function drawMute(g){
 
 /* ---------------- level select + screens ---------------- */
 function gridGeom(){
-  var cols = 4, rows = Math.ceil(LEVELS.length/cols);
+  var cols = LEVELS.length > 24 ? 6 : 4, rows = Math.ceil(LEVELS.length/cols);
   var gw = Math.min(W*0.80, 900);
   var cw = gw/cols;
   var bh = Math.max(34, Math.min(H*0.10, 48));
@@ -1339,14 +1359,16 @@ function drawMenu(g){
   g.fillStyle = '#ffffff'; g.fillText(t1, tx, ty);
   g.fillStyle = '#ff6b3d'; g.fillText(t2, tx + w1, ty);
 
+  var nx = nextLevelIdx();
   var q = gridGeom();
   for(var n=0;n<LEVELS.length;n++){
     var r = levelRect(n);
     var locked = n > prog.unlocked;
     var stars = prog.stars[n] || 0;
-    g.fillStyle = locked ? 'rgba(255,255,255,0.04)' : (n === prog.unlocked ? 'rgba(255,107,61,0.20)' : 'rgba(255,255,255,0.08)');
+    var isNext = (n === nx);
+    g.fillStyle = locked ? 'rgba(255,255,255,0.04)' : (isNext ? 'rgba(255,107,61,0.20)' : 'rgba(255,255,255,0.08)');
     roundRect(g, r.x, r.y, r.w, r.h, Math.min(14, r.h*0.24)); g.fill();
-    if(!locked && n === prog.unlocked){
+    if(!locked && isNext){
       g.strokeStyle = 'rgba(255,107,61,0.75)'; g.lineWidth = 2;
       roundRect(g, r.x, r.y, r.w, r.h, Math.min(14, r.h*0.24)); g.stroke();
     }
@@ -1364,7 +1386,6 @@ function drawMenu(g){
   }
 
   var mb = menuButtons();
-  var nx = nextLevelIdx();
   var allDone = !!prog.stars[LEVELS.length-1];
   button(g, mb.go, allDone ? 'REPLAY ' + LEVELS.length : 'CONTINUE', true);
   button(g, mb.shop, 'SHOP', false, 'COINS ' + (prog.coins||0));
@@ -1852,6 +1873,7 @@ window.KURA = {
   get shield(){ return shield; },
   get powerLabel(){ return pl ? pl.txt : null; },
   get coinsWon(){ return coinsWon; },
+  get powerSliced(){ return powerSliced; },
   shopRects: function(){ return shopRects(); },
   shop: function(){ state = 'shop'; applyOrientation(); },
   buy: buyOrEquip,
