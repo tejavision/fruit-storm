@@ -56,7 +56,7 @@ var mode = 'level', levelIdx = 0, level = null;
 var itemsSliced = 0, bestCombo = 0, clearT = 0, rareSliced = 0, timeLeft = 0, introT = 0;
 var slowT = 0, slowCool = 0;
 var freezeT = 0, dblT = 0, shield = 0;
-var pl = null, plOut = null;
+var pl = null, plOut = null, coinsWon = 0;
 var newBest = false, overReason = '', overT = 0, overCool = 0;
 var shake = 0, shakeX = 0, shakeY = 0, flash = 0;
 var waveT = 1.0, elapsed = 0;
@@ -185,10 +185,11 @@ function applyOrientation(){
 
 var bgGrad = null;
 function buildBG(){
+  var bg = BGS[prog.bg] || BGS[0];
   bgGrad = ctx.createLinearGradient(0,0,0,H);
-  bgGrad.addColorStop(0,'#141a22');
-  bgGrad.addColorStop(0.55,'#10151c');
-  bgGrad.addColorStop(1,'#0a0d11');
+  bgGrad.addColorStop(0, bg.top);
+  bgGrad.addColorStop(0.55, bg.mid);
+  bgGrad.addColorStop(1, bg.bot);
 }
 
 /* ---------------- audio ---------------- */
@@ -785,6 +786,17 @@ var LEVELS = [
   {name:'FINAL STORM', target:{kind:'score', value:320},drops:1, gap0:0.54, gapMin:0.34, gapSlope:0.012, waveAt:3,  waveMax:3, bombFrom:2,  bombMax:0.26, bombBase:0.13, bombSlope:0.0022}
 ];
 
+var BLADES = [
+  {name:'FROST', cost:0,   rgb:[255,255,255]},
+  {name:'GOLD',  cost:120, rgb:[255,212,92]},
+  {name:'MINT',  cost:200, rgb:[156,240,184]}
+];
+var BGS = [
+  {name:'MIDNIGHT', cost:0,   top:'#141a22', mid:'#10151c', bot:'#0a0d11'},
+  {name:'PLUM',     cost:160, top:'#241a2b', mid:'#1a1220', bot:'#0d0812'},
+  {name:'DUSK',     cost:260, top:'#2a1d18', mid:'#1b1310', bot:'#0c0908'}
+];
+
 var prog = loadProg();
 function loadProg(){
   try{
@@ -794,11 +806,16 @@ function loadProg(){
       if(p && typeof p.unlocked === 'number'){
         p.stars = p.stars || {};
         p.best = p.best || {};
+        p.coins = p.coins || 0;
+        p.blades = p.blades || {};
+        p.bgs = p.bgs || {};
+        p.blade = p.blade || 0;
+        p.bg = p.bg || 0;
         return p;
       }
     }
   }catch(e){}
-  return {unlocked:0, stars:{}, best:{}};
+  return {unlocked:0, stars:{}, best:{}, coins:0, blades:{0:1}, bgs:{0:1}, blade:0, bg:0};
 }
 function saveProg(){ lsSet('fruitstorm.progress', JSON.stringify(prog)); }
 
@@ -834,7 +851,7 @@ function resetRun(){
   comboCount = 0; comboPts = 0; comboTimer = 0;
   slowT = 0; slowCool = 0;
   freezeT = 0; dblT = 0; shield = 0;
-  pl = null; plOut = null;
+  pl = null; plOut = null; coinsWon = 0;
   objs.length = 0; halves.length = 0; parts.length = 0;
   pops.length = 0; flashes.length = 0; trail.length = 0;
   shake = 0; flash = 0; newBest = false; overT = 0; overCool = 0;
@@ -871,6 +888,13 @@ function startGame(){
   if(mode === 'endless') startEndless();
   else startLevel(levelIdx < 0 ? 0 : levelIdx);
 }
+function earnCoins(cleared, stars){
+  var c = Math.floor(score/4) + (cleared ? (stars >= 3 ? 18 : (stars === 2 ? 10 : 5)) : 0);
+  prog.coins = (prog.coins || 0) + c;
+  saveProg();
+  return c;
+}
+
 function clearLevel(){
   if(state !== 'play' || mode !== 'level' || !level) return;
   // bank a combo that is still pending so the saved score is the score on screen
@@ -882,6 +906,7 @@ function clearLevel(){
   var st = used === 0 ? 3 : (used === 1 ? 2 : 1);
   prog.stars[levelIdx] = Math.max(prog.stars[levelIdx] || 0, st);
   prog.best[levelIdx] = Math.max(prog.best[levelIdx] || 0, score);
+  coinsWon = earnCoins(true, st);
   if(levelIdx+1 < LEVELS.length && levelIdx+1 > prog.unlocked) prog.unlocked = levelIdx+1;
   saveProg();
   sfxClear();
@@ -893,6 +918,7 @@ function endGame(reason){
   overReason = reason;
   overT = 0; overCool = 0.6;
   if(mode === 'endless' && score > best){ best = score; newBest = true; lsSet('fruitstorm.best', String(best)); }
+  coinsWon = earnCoins(false, 0);
   applyOrientation();
 }
 function checkTarget(){
@@ -1064,6 +1090,8 @@ function drawHalf(g, h){
 function drawTrail(g){
   if(trail.length < 2) return;
   var now = T, n = trail.length;
+  var bc = (BLADES[prog.blade] || BLADES[0]).rgb;
+  var cs = bc[0] + ',' + bc[1] + ',' + bc[2];
   g.lineCap = 'round'; g.lineJoin = 'round';
   for(var pass=0; pass<3; pass++){
     var base = pass===0 ? 15 : (pass===1 ? 8 : 4);
@@ -1078,7 +1106,7 @@ function drawTrail(g){
       var spd = Math.sqrt(dx*dx + dy*dy);
       var sf = clamp(spd/26, 0.55, 1.55);
       var taper = 0.16 + 0.84*Math.pow(head, 1.5);
-      g.strokeStyle = 'rgba(255,255,255,' + (alp*(1-age)*taper).toFixed(3) + ')';
+      g.strokeStyle = 'rgba(' + cs + ',' + (alp*(1-age)*taper).toFixed(3) + ')';
       g.lineWidth = Math.max(0.7, base*taper*sf*(1 - age*0.30));
       g.beginPath();
       g.moveTo(a.x, a.y);
@@ -1088,7 +1116,7 @@ function drawTrail(g){
   }
   var tip = trail[n-1];
   if(now - tip.t < 0.12){
-    g.fillStyle = 'rgba(255,255,255,0.80)';
+    g.fillStyle = 'rgba(' + cs + ',0.85)';
     g.beginPath(); g.arc(tip.x, tip.y, 2.8, 0, TAU); g.fill();
   }
 }
@@ -1222,10 +1250,13 @@ function levelRect(i){
 function menuButtons(){
   var q = gridGeom();
   var by = q.gy + q.rows*q.ch + 16;
-  var bw = Math.min(W*0.30, 190), gap = Math.min(W*0.05, 26);
-  var x0 = W/2 - (bw*2 + gap)/2;
+  var bw = Math.min(W*0.26, 168), gap = Math.min(W*0.035, 18);
+  var x0 = W/2 - (bw*3 + gap*2)/2;
   var y = Math.min(by, H - q.bh - 30 - safe.b);
-  return {go:{x:x0, y:y, w:bw, h:q.bh}, endless:{x:x0+bw+gap, y:y, w:bw, h:q.bh}, capY: y + q.bh + 6};
+  return {go:{x:x0, y:y, w:bw, h:q.bh},
+          shop:{x:x0+bw+gap, y:y, w:bw, h:q.bh},
+          endless:{x:x0+(bw+gap)*2, y:y, w:bw, h:q.bh},
+          capY: y + q.bh + 6};
 }
 function endlessRect(){ return menuButtons().endless; }
 function nextLevelIdx(){
@@ -1336,6 +1367,7 @@ function drawMenu(g){
   var nx = nextLevelIdx();
   var allDone = !!prog.stars[LEVELS.length-1];
   button(g, mb.go, allDone ? 'REPLAY ' + LEVELS.length : 'CONTINUE', true);
+  button(g, mb.shop, 'SHOP', false, 'COINS ' + (prog.coins||0));
   button(g, mb.endless, 'ENDLESS', false, 'BEST ' + best);
 
   g.textAlign = 'center'; g.textBaseline = 'top';
@@ -1346,6 +1378,96 @@ function drawMenu(g){
     : ('NEXT: LEVEL ' + (nx+1) + ' · ' + LEVELS[nx].name + '   ·   ' + starTotal() + ' / ' + (LEVELS.length*3) + ' STARS');
   g.fillText(cap, W/2, mb.capY);
   g.textAlign = 'left';
+}
+
+function shopRects(){
+  var bw = Math.min(W*0.26, 180), gap = Math.min(W*0.035, 18);
+  var x0 = W/2 - (bw*3 + gap*2)/2;
+  var ch = Math.max(58, Math.min(H*0.22, 92));
+  var rowA = Math.max(H*0.15, 58 + safe.t);
+  var rowB = rowA + ch + Math.max(26, H*0.07);
+  var cards = [];
+  for(var i=0;i<3;i++){
+    cards.push({kind:'blade', i:i, x:x0 + i*(bw+gap), y:rowA, w:bw, h:ch});
+    cards.push({kind:'bg', i:i, x:x0 + i*(bw+gap), y:rowB, w:bw, h:ch});
+  }
+  var bwid = Math.min(W*0.26, 160), bhh = Math.max(36, Math.min(H*0.11, 50));
+  return {cards:cards, back:{x: W/2 - bwid/2, y: Math.min(rowB + ch + Math.max(14, H*0.05), H - bhh - 12 - safe.b), w: bwid, h: bhh},
+          rowA:rowA, rowB:rowB, bw:bw, gap:gap, x0:x0};
+}
+
+function drawShop(g){
+  var q = shopRects();
+  g.textAlign = 'center'; g.textBaseline = 'top';
+  var tfs = Math.max(17, Math.min(H*0.075, 30));
+  g.font = '800 ' + tfs + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.fillStyle = '#ffffff';
+  g.fillText('SHOP', W/2, 8 + safe.t);
+  g.textAlign = 'left';
+  g.font = '700 ' + Math.max(11, tfs*0.44) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.fillStyle = '#ffd45c';
+  g.fillText((prog.coins||0) + ' COINS', 16 + safe.l, 12 + safe.t);
+
+  g.textAlign = 'center';
+  g.font = '700 ' + Math.max(10, tfs*0.40) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  g.fillStyle = 'rgba(255,255,255,0.42)';
+  g.fillText('BLADES', W/2, q.rowA - 16);
+  g.fillText('BACKGROUNDS', W/2, q.rowB - 16);
+
+  for(var k=0;k<q.cards.length;k++){
+    var c = q.cards[k];
+    var list = c.kind === 'blade' ? BLADES : BGS;
+    var item = list[c.i];
+    var owned = c.kind === 'blade' ? !!prog.blades[c.i] : !!prog.bgs[c.i];
+    var equipped = (c.kind === 'blade' ? prog.blade : prog.bg) === c.i;
+    g.fillStyle = equipped ? 'rgba(255,107,61,0.18)' : 'rgba(255,255,255,0.07)';
+    roundRect(g, c.x, c.y, c.w, c.h, 12); g.fill();
+    if(equipped){ g.strokeStyle = 'rgba(255,107,61,0.85)'; g.lineWidth = 2; roundRect(g, c.x, c.y, c.w, c.h, 12); g.stroke(); }
+
+    // swatch
+    if(c.kind === 'blade'){
+      var rgb = item.rgb;
+      g.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
+      roundRect(g, c.x + c.w*0.20, c.y + c.h*0.16, c.w*0.60, Math.max(5, c.h*0.12), 4); g.fill();
+    } else {
+      var gr = g.createLinearGradient(0, c.y + c.h*0.12, 0, c.y + c.h*0.40);
+      gr.addColorStop(0, item.top); gr.addColorStop(1, item.bot);
+      g.fillStyle = gr;
+      roundRect(g, c.x + c.w*0.20, c.y + c.h*0.14, c.w*0.60, Math.max(10, c.h*0.22), 4); g.fill();
+    }
+    g.textAlign = 'center';
+    g.font = '800 ' + Math.max(11, c.h*0.18) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    g.fillStyle = '#ffffff';
+    g.fillText(item.name, c.x + c.w/2, c.y + c.h*0.48);
+    g.font = '700 ' + Math.max(9, c.h*0.15) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    if(equipped){ g.fillStyle = '#ff9a6a'; g.fillText('EQUIPPED', c.x + c.w/2, c.y + c.h*0.72); }
+    else if(owned){ g.fillStyle = 'rgba(255,255,255,0.60)'; g.fillText('OWNED', c.x + c.w/2, c.y + c.h*0.72); }
+    else {
+      g.fillStyle = (prog.coins||0) >= item.cost ? '#ffd45c' : 'rgba(255,255,255,0.34)';
+      g.fillText(item.cost + ' COINS', c.x + c.w/2, c.y + c.h*0.72);
+    }
+    g.textAlign = 'left';
+  }
+
+  button(g, q.back, 'BACK', false);
+  g.textAlign = 'left';
+}
+
+function buyOrEquip(kind, i){
+  var list = kind === 'blade' ? BLADES : BGS;
+  var item = list[i];
+  if(!item) return false;
+  var owned = kind === 'blade' ? prog.blades[i] : prog.bgs[i];
+  if(!owned){
+    if((prog.coins||0) < item.cost) return false;
+    prog.coins = (prog.coins||0) - item.cost;
+    if(kind === 'blade') prog.blades[i] = 1; else prog.bgs[i] = 1;
+  }
+  if(kind === 'blade') prog.blade = i; else prog.bg = i;
+  saveProg();
+  if(kind === 'bg') buildBG();
+  sfxPower();
+  return true;
 }
 
 function drawIntro(g){
@@ -1406,6 +1528,11 @@ function drawClear(g){
   g.font = '600 ' + Math.max(11, tfs*0.30) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.55)';
   g.fillText('BEST ' + (prog.best[levelIdx] || score), W/2, H*0.44 + sfs*1.05);
+  if(coinsWon > 0){
+    g.fillStyle = '#ffd45c';
+    g.font = '800 ' + Math.max(12, sfs*0.34) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    g.fillText('+' + coinsWon + ' COINS', W/2, H*0.44 + sfs*1.42);
+  }
 
   if(overCool <= 0){
     var br = btnRow();
@@ -1438,6 +1565,11 @@ function drawOver(g){
   g.font = '600 ' + Math.max(12, tfs*0.32) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.55)';
   g.fillText(mode === 'level' ? targetText() : (newBest ? 'NEW BEST' : ('BEST ' + best)), W/2, H*0.40 + sfs*1.05);
+  if(coinsWon > 0){
+    g.fillStyle = '#ffd45c';
+    g.font = '800 ' + Math.max(12, sfs*0.34) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    g.fillText('+' + coinsWon + ' COINS', W/2, H*0.40 + sfs*1.42);
+  }
 
   if(overCool <= 0){
     var br = btnRow();
@@ -1543,6 +1675,7 @@ function render(){
   if(state === 'play') drawHUD(ctx);
   if(state === 'intro') drawIntro(ctx);
   if(state === 'menu') drawMenu(ctx);
+  if(state === 'shop') drawShop(ctx);
   if(state === 'clear') drawClear(ctx);
   if(state === 'over') drawOver(ctx);
   drawMute(ctx);
@@ -1581,12 +1714,21 @@ cv.addEventListener('pointerdown', function(e){
   var p = evPos(e);
   if(inMute(p.x, p.y)){ toggleMute(); return; }
   if(state === 'intro'){ beginPlay(); return; }
+  if(state === 'shop'){
+    var sq = shopRects();
+    if(inRect(sq.back, p.x, p.y)){ state = 'menu'; applyOrientation(); return; }
+    for(var sc=0; sc<sq.cards.length; sc++){
+      if(inRect(sq.cards[sc], p.x, p.y)){ buyOrEquip(sq.cards[sc].kind, sq.cards[sc].i); return; }
+    }
+    return;
+  }
   if(state === 'menu'){
     for(var i=0;i<LEVELS.length;i++){
       if(inRect(levelRect(i), p.x, p.y)){ if(i <= prog.unlocked) startLevel(i); return; }
     }
     var mb = menuButtons();
     if(inRect(mb.go, p.x, p.y)){ startLevel(nextLevelIdx()); return; }
+    if(inRect(mb.shop, p.x, p.y)){ state = 'shop'; applyOrientation(); return; }
     if(inRect(mb.endless, p.x, p.y)){ startEndless(); return; }
     return;
   }
@@ -1651,7 +1793,8 @@ window.addEventListener('keydown', function(e){
   } else if(k === 'r'){
     if(state === 'play'){ if(mode === 'endless') startEndless(); else startLevel(levelIdx); }
   } else if(k === 'escape'){
-    if(state !== 'play'){ state = 'menu'; applyOrientation(); }
+    if(state === 'shop'){ state = 'menu'; applyOrientation(); }
+    else if(state !== 'play'){ state = 'menu'; applyOrientation(); }
   }
 });
 
@@ -1708,6 +1851,11 @@ window.KURA = {
   get dblT(){ return dblT; },
   get shield(){ return shield; },
   get powerLabel(){ return pl ? pl.txt : null; },
+  get coinsWon(){ return coinsWon; },
+  shopRects: function(){ return shopRects(); },
+  shop: function(){ state = 'shop'; applyOrientation(); },
+  buy: buyOrEquip,
+  blades: BLADES, bgs: BGS,
   get powerLabelOut(){ return plOut ? plOut.txt : null; },
   spawnPower: function(k){ var o = spawnObj('power'); if(o && k) o.kind = k; return o; },
   trail: trail,
