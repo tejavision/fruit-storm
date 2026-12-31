@@ -55,6 +55,7 @@ var score = 0, best = 0, lives = 3;
 var mode = 'level', levelIdx = 0, level = null;
 var itemsSliced = 0, bestCombo = 0, clearT = 0, rareSliced = 0, timeLeft = 0, introT = 0;
 var slowT = 0, slowCool = 0;
+var freezeT = 0, dblT = 0, shield = 0;
 var newBest = false, overReason = '', overT = 0, overCool = 0;
 var shake = 0, shakeX = 0, shakeY = 0, flash = 0;
 var waveT = 1.0, elapsed = 0;
@@ -98,6 +99,10 @@ function pickCandy(){
   var r = Math.random()*tot;
   for(i=0;i<CANDY_KEYS.length;i++){ r -= CANDY[CANDY_KEYS[i]].w; if(r <= 0) return CANDY_KEYS[i]; }
   return CANDY_KEYS[0];
+}
+function powerOnScreen(){
+  for(var i=0;i<objs.length;i++) if(objs[i].type === 'power') return true;
+  return false;
 }
 function rareOnScreen(){
   for(var i=0;i<objs.length;i++) if(objs[i].type === RARE_KEY) return true;
@@ -465,6 +470,45 @@ function drawRareGlow(g, r){
   }
 }
 
+function drawPower(g, kind, r, t){
+  var col = kind === 'freeze' ? '#7fd3f2' : (kind === 'double' ? '#ffd45c' : '#9cf0b8');
+  var p = 0.5 + 0.5*Math.sin(t*5);
+  var grd = g.createRadialGradient(0,0, r*0.45, 0,0, r*(1.45 + 0.10*p));
+  grd.addColorStop(0,'rgba(255,255,255,0.16)');
+  grd.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.beginPath(); g.arc(0,0, r*(1.45 + 0.10*p), 0, TAU); g.fill();
+
+  g.fillStyle = 'rgba(12,16,22,0.94)';
+  roundRect(g, -r*0.92, -r*0.92, r*1.84, r*1.84, r*0.46); g.fill();
+  g.strokeStyle = col; g.lineWidth = Math.max(2, r*0.11);
+  roundRect(g, -r*0.92, -r*0.92, r*1.84, r*1.84, r*0.46); g.stroke();
+
+  g.fillStyle = col;
+  if(kind === 'freeze'){
+    for(var i=0;i<3;i++){
+      g.save(); g.rotate(i*Math.PI/3);
+      g.fillRect(-r*0.055, -r*0.62, r*0.11, r*1.24);
+      g.restore();
+    }
+    g.beginPath(); g.arc(0,0, r*0.14, 0, TAU); g.fill();
+  } else if(kind === 'double'){
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '800 ' + Math.max(11, r*0.80) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    g.fillText('x2', 0, r*0.04);
+    g.textAlign = 'left'; g.textBaseline = 'top';
+  } else {
+    g.beginPath();
+    g.moveTo(0, -r*0.58);
+    g.lineTo(r*0.50, -r*0.34);
+    g.lineTo(r*0.50, r*0.08);
+    g.quadraticCurveTo(r*0.46, r*0.50, 0, r*0.64);
+    g.quadraticCurveTo(-r*0.46, r*0.50, -r*0.50, r*0.08);
+    g.lineTo(-r*0.50, -r*0.34);
+    g.closePath(); g.fill();
+  }
+}
+
 function drawBomb(g, r, t){
   var pulse = 0.5 + 0.5*Math.sin(t*7);
   g.fillStyle = 'rgba(0,0,0,0.30)';
@@ -513,19 +557,21 @@ function spawnObj(type){
     var rFrom = (mode === 'level' && level && level.rareFrom) ? level.rareFrom : RARE_FROM;
     var rChance = (mode === 'level' && level && level.rareChance) ? level.rareChance : RARE_CHANCE;
     if(elapsed >= rFrom && !rareOnScreen() && Math.random() < rChance) type = RARE_KEY;
+    else if(elapsed >= 8 && !powerOnScreen() && Math.random() < 0.05) type = 'power';
     else type = pickCandy();
   }
   var r = R * rand(0.94, 1.10);
-  var f = bomb ? null : CANDY[type];
+  var f = bomb ? null : (type === 'power' ? {hit:1.10} : CANDY[type]);
   var o = {
     type: bomb ? 'bomb' : type,
     bomb: bomb,
+    kind: (type === 'power') ? pick(['freeze','double','shield']) : null,
     r: r,
     d: newDetail(),
     x: rand(W*0.13, W*0.87),
     y: H + r*1.5 + COUNTER,
-    rot: rand(0, TAU),
-    spin: rand(-1.7, 1.7),
+    rot: (type === 'power') ? 0 : rand(0, TAU),
+    spin: (type === 'power') ? 0 : rand(-1.7, 1.7),
     hitR: bomb ? r*1.15 : r*(f.hit || 1.0),
     vx: 0, vy: 0, dead: false
   };
@@ -585,6 +631,7 @@ function doSlice(x0,y0,x1,y1){
     if(segCircle(x0,y0,x1,y1,o.x,o.y,o.hitR)){
       objs.splice(i,1);
       if(o.bomb){ bombHit(o); hit = true; }
+      else if(o.type === 'power'){ applyPower(o.kind, o.x, o.y); hit = true; }
       else { sliceFruit(o, ang); hit = true; }
       if(state !== 'play') break;
     }
@@ -596,7 +643,8 @@ function sliceFruit(o, ang){
   var f = CANDY[o.type];
   var pts = f.pts || 1;
   var rare = (o.type === RARE_KEY);
-  score += pts;
+  var mult = (dblT > 0) ? 2 : 1;
+  score += pts*mult;
   itemsSliced += 1;
   if(rare) rareSliced += 1;
   comboCount += 1;
@@ -633,7 +681,7 @@ function sliceFruit(o, ang){
       c: (i%3===0 ? f.flesh : (i%3===1 ? f.c1 : f.seed))
     });
   }
-  pops.push({x:o.x, y:o.y - o.r*1.1, txt:'+'+pts, life: rare?0.95:0.7, max: rare?0.95:0.7,
+  pops.push({x:o.x, y:o.y - o.r*1.1, txt:'+'+(pts*mult), life: rare?0.95:0.7, max: rare?0.95:0.7,
              c: rare?'#ffd45c':(pts>=3?'#bdf07a':'#ffffff'), size:Math.max(15, R*(rare?0.72:(pts>=3?0.60:0.52)))});
   if(rare){
     pops.push({x:o.x, y:o.y - o.r*1.9, txt:'RARE', life:0.95, max:0.95, c:'#ffe9a8', size:Math.max(13, R*0.44)});
@@ -641,7 +689,52 @@ function sliceFruit(o, ang){
   } else sfxSlice();
 }
 
+function applyPower(kind, x, y){
+  var label, col;
+  if(kind === 'freeze'){ freezeT = 2.6; label = 'FREEZE'; col = '#9fe6ff'; }
+  else if(kind === 'double'){ dblT = 8; label = 'DOUBLE POINTS'; col = '#ffd45c'; }
+  else { shield = 1; label = 'BOMB SHIELD'; col = '#9cf0b8'; }
+  pops.push({x:x, y:y - R*1.2, txt:label, life:1.0, max:1.0, c:col, size:Math.max(14, R*0.50)});
+  for(var i=0;i<12;i++){
+    var pa = rand(0, TAU), sp = rand(60, 260);
+    parts.push({x:x, y:y, vx:Math.cos(pa)*sp, vy:Math.sin(pa)*sp, r:rand(1.6,3.6),
+                life:rand(0.3,0.7), max:0.7, c:col});
+  }
+  sfxPower();
+}
+
+function sfxPower(){
+  if(!actx || muted) return;
+  var t = actx.currentTime;
+  try{
+    for(var i=0;i<2;i++){
+      var o = actx.createOscillator(); o.type = 'sine';
+      var st = t + i*0.07;
+      o.frequency.setValueAtTime(700 + i*320, st);
+      o.frequency.linearRampToValueAtTime(980 + i*380, st+0.10);
+      var g = actx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.10, st+0.01);
+      g.gain.exponentialRampToValueAtTime(0.0005, st+0.22);
+      o.connect(g); g.connect(master); o.start(st); o.stop(st+0.24);
+    }
+  }catch(e){}
+}
+
 function bombHit(o){
+  if(shield > 0){
+    shield = 0;
+    shake = Math.max(shake, 12);
+    flash = Math.max(flash, 0.45);
+    pops.push({x:o.x, y:o.y - o.r, txt:'SHIELDED', life:1.0, max:1.0, c:'#9cf0b8', size:Math.max(14, R*0.52)});
+    for(var si=0;si<16;si++){
+      var sa = rand(0, TAU), ss = rand(80, 340);
+      parts.push({x:o.x, y:o.y, vx:Math.cos(sa)*ss, vy:Math.sin(sa)*ss, r:rand(1.8,4.2),
+                  life:rand(0.3,0.8), max:0.8, c:(si%2 ? '#9cf0b8' : '#ffffff')});
+    }
+    sfxPower();
+    return;
+  }
   sfxBomb();
   shake = Math.max(shake, Math.min(26, R*0.75));
   flash = 1;
@@ -738,6 +831,7 @@ function resetRun(){
   timeLeft = level && level.time ? level.time : 0;
   comboCount = 0; comboPts = 0; comboTimer = 0;
   slowT = 0; slowCool = 0;
+  freezeT = 0; dblT = 0; shield = 0;
   objs.length = 0; halves.length = 0; parts.length = 0;
   pops.length = 0; flashes.length = 0; trail.length = 0;
   shake = 0; flash = 0; newBest = false; overT = 0; overCool = 0;
@@ -823,9 +917,10 @@ function update(dt){
     if(waveT <= 0) spawnWave();
   }
 
+  var gm = (freezeT > 0) ? 0.45 : 1;
   for(var i=objs.length-1;i>=0;i--){
     var o = objs[i];
-    o.vy += GRAV*dt;
+    o.vy += GRAV*gm*dt;
     o.x += o.vx*dt;
     o.y += o.vy*dt;
     o.rot += o.spin*dt;
@@ -873,7 +968,7 @@ function update(dt){
     if(comboTimer <= 0){
       if(comboCount > bestCombo) bestCombo = comboCount;
       if(comboCount >= 3){
-        var bonus = comboPts*2;
+        var bonus = comboPts*2*(dblT > 0 ? 2 : 1);
         score += bonus;
         pops.push({x:lastSliceX, y:lastSliceY - R*1.6, txt:'COMBO x'+comboCount+'  +'+bonus,
                    life:1.0, max:1.0, c:'#ffd45c', size:Math.max(16, R*0.58)});
@@ -897,6 +992,8 @@ function update(dt){
   } else { shakeX = 0; shakeY = 0; }
 
   if(slowCool > 0) slowCool -= dt;
+  if(freezeT > 0) freezeT = Math.max(0, freezeT - dt);
+  if(dblT > 0) dblT = Math.max(0, dblT - dt);
   if(flash > 0) flash = Math.max(0, flash - dt*1.8);
   if(overCool > 0) overCool -= dt;
   if(state === 'over') overT += dt;
@@ -1039,6 +1136,25 @@ function drawHUD(g){
     g.beginPath(); g.arc(lx, ly, lr, 0, TAU);
     if(i < lives){ g.fillStyle = '#e8384a'; g.fill(); }
     else { g.strokeStyle = 'rgba(255,255,255,0.28)'; g.lineWidth = 1.5; g.stroke(); }
+  }
+
+  // live power-up timers, under the lives
+  var chips = [];
+  if(freezeT > 0) chips.push({t:'FREEZE ' + freezeT.toFixed(1), c:'#9fe6ff'});
+  if(dblT > 0) chips.push({t:'x2  ' + dblT.toFixed(1), c:'#ffd45c'});
+  if(shield > 0) chips.push({t:'SHIELD', c:'#9cf0b8'});
+  var chy = ly + lr*2.4;
+  for(var ci=0;ci<chips.length;ci++){
+    var cfs = Math.max(9, fs*0.26), chh = Math.max(15, fs*0.38);
+    g.font = '700 ' + cfs + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    var cw = g.measureText(chips[ci].t).width + 14;
+    g.fillStyle = 'rgba(255,255,255,0.09)';
+    roundRect(g, x0, chy, cw, chh, chh/2); g.fill();
+    g.fillStyle = chips[ci].c;
+    g.textBaseline = 'middle';
+    g.fillText(chips[ci].t, x0 + 7, chy + chh/2 + 0.5);
+    g.textBaseline = 'top';
+    chy += chh + 4;
   }
 
   // level and target, top centre where a thumb cannot reach
@@ -1340,6 +1456,7 @@ function render(){
     ctx.translate(o.x, o.y);
     ctx.rotate(o.rot);
     if(o.bomb) drawBomb(ctx, o.r, T);
+    else if(o.type === 'power') drawPower(ctx, o.kind, o.r, T);
     else {
       if(o.type === RARE_KEY) drawRareGlow(ctx, o.r);
       drawCandy(ctx, o.type, o.r);
@@ -1563,6 +1680,10 @@ window.KURA = {
   get timeLeft(){ return timeLeft; },
   get introT(){ return introT; },
   get slowT(){ return slowT; },
+  get freezeT(){ return freezeT; },
+  get dblT(){ return dblT; },
+  get shield(){ return shield; },
+  spawnPower: function(k){ var o = spawnObj('power'); if(o && k) o.kind = k; return o; },
   trail: trail,
   targetHuman: function(){ return level ? targetHuman() : ''; },
   skipIntro: beginPlay,
