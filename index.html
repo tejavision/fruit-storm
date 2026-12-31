@@ -58,6 +58,7 @@ var slowT = 0, slowCool = 0;
 var freezeT = 0, dblT = 0, shield = 0;
 var pl = null, plOut = null, coinsWon = 0;
 var stormTier = 1, banner = null;
+var showerT = 0, showerQueue = 0, showerGap = 0, showerCoins = 0;
 var ENDLESS_TIERS = [
   {at:0,   gap:1.18, wave:1, bomb:0,    bombAt:999},
   {at:22,  gap:1.00, wave:2, bomb:0,    bombAt:999},
@@ -466,6 +467,43 @@ function drawCandy(g, type, r){
   }
 }
 
+function drawCoinGlow(g, r){
+  var p = 0.5 + 0.5*Math.sin(T*6.0);
+  var rad = r*(1.7 + 0.16*p);
+  var grd = g.createRadialGradient(0,0, r*0.4, 0,0, rad);
+  grd.addColorStop(0,'rgba(255,224,120,0.34)');
+  grd.addColorStop(0.55,'rgba(255,200,70,0.16)');
+  grd.addColorStop(1,'rgba(255,190,40,0)');
+  g.fillStyle = grd;
+  g.beginPath(); g.arc(0,0,rad,0,TAU); g.fill();
+}
+
+function drawCoin(g, r, rot){
+  var cw = Math.abs(Math.cos(rot));
+  var rx = Math.max(r*0.16, r*cw);
+  var grd = g.createRadialGradient(-r*0.28,-r*0.34, r*0.10, 0,0, r*1.10);
+  grd.addColorStop(0,'#fff8dc');
+  grd.addColorStop(0.50,'#ffd45c');
+  grd.addColorStop(1,'#c08a12');
+  g.beginPath(); g.ellipse(0,0,rx,r,0,0,TAU);
+  g.fillStyle = grd; g.fill();
+  g.lineWidth = Math.max(1.4, r*0.10);
+  g.strokeStyle = 'rgba(126,84,8,0.92)';
+  g.stroke();
+  if(cw > 0.30){
+    g.beginPath(); g.ellipse(0,0,rx*0.62, r*0.62, 0,0,TAU);
+    g.lineWidth = Math.max(1.0, r*0.06);
+    g.strokeStyle = 'rgba(255,248,214,0.85)';
+    g.stroke();
+    g.fillStyle = 'rgba(150,100,10,0.75)';
+    var sg = r*0.30, s2 = sg*0.42;
+    g.beginPath();
+    g.moveTo(0,-sg); g.lineTo(s2,-s2); g.lineTo(sg,0); g.lineTo(s2,s2);
+    g.lineTo(0,sg); g.lineTo(-s2,s2); g.lineTo(-sg,0); g.lineTo(-s2,-s2);
+    g.closePath(); g.fill();
+  }
+}
+
 function drawRareGlow(g, r){
   var p = 0.5 + 0.5*Math.sin(T*4.2);
   var rad = r*(1.55 + 0.14*p);
@@ -607,6 +645,47 @@ function spawnObj(type){
   return o;
 }
 
+function startCoinShower(tier){
+  showerT = 2.6;
+  showerQueue = 4;
+  showerGap = 0.10;
+}
+
+function spawnCoin(){
+  if(objs.length > 18) return null;
+  var r = R*rand(0.52, 0.64);
+  var o = {
+    type: 'coin', coin: true, bomb: false, kind: null, value: 1,
+    r: r, d: null,
+    x: rand(W*0.10, W*0.90),
+    y: H + r*1.6 + COUNTER,
+    rot: rand(0, TAU), spin: rand(-3.4, 3.4),
+    hitR: r*1.45,
+    vx: 0, vy: 0, dead: false
+  };
+  var apex = H*rand(0.42, 0.66);
+  o.vy = -Math.sqrt(2*GRAV*apex);
+  var tA = -o.vy / GRAV;
+  var tx = clamp(o.x + rand(-0.30,0.30)*W, W*0.08, W*0.92);
+  o.vx = (tx - o.x) / tA;
+  objs.push(o);
+  return o;
+}
+
+function collectCoin(o){
+  var v = o.value || 1;
+  showerCoins += v;
+  pops.push({x:o.x, y:o.y - o.r*0.9, txt:'+' + v + ' COIN', life:0.85, max:0.85,
+             c:'#ffd45c', size:Math.max(13, R*0.46)});
+  for(var i=0;i<10;i++){
+    var pa = rand(0,TAU), sp = rand(70, 260);
+    parts.push({x:o.x, y:o.y, vx:Math.cos(pa)*sp, vy:Math.sin(pa)*sp - 80,
+                r: rand(1.4,3.4), life: rand(0.30,0.70), max:0.70,
+                c: (i%2===0 ? '#ffd45c' : '#fff6d0')});
+  }
+  sfxCombo(3);
+}
+
 function spawnWave(){
   if(objs.length > 10) return;
   var t = elapsed, c = (mode === 'level' && level) ? level : null;
@@ -622,6 +701,7 @@ function spawnWave(){
   var bombChance = c ? (t < c.bombFrom ? 0 : Math.min(c.bombMax, c.bombBase + t*c.bombSlope))
                      : (t < row.bombAt ? 0 : row.bomb);
   var usedBomb = false;
+  if(showerT > 0) bombChance = 0;   // tier shower is pure reward: no bombs while he collects
   for(var i=0;i<n;i++){
     if(!usedBomb && Math.random() < bombChance){ spawnObj('bomb'); usedBomb = true; }
     else spawnObj();
@@ -652,6 +732,7 @@ function doSlice(x0,y0,x1,y1){
       objs.splice(i,1);
       if(o.bomb){ bombHit(o); hit = true; }
       else if(o.type === 'power'){ applyPower(o.kind, o.x, o.y); hit = true; }
+      else if(o.coin){ collectCoin(o); hit = true; }
       else { sliceFruit(o, ang); hit = true; }
       if(state !== 'play') break;
     }
@@ -884,6 +965,7 @@ function resetRun(){
   freezeT = 0; dblT = 0; shield = 0;
   pl = null; plOut = null; coinsWon = 0;
   stormTier = 1; banner = null;
+  showerT = 0; showerQueue = 0; showerGap = 0; showerCoins = 0;
   objs.length = 0; halves.length = 0; parts.length = 0;
   pops.length = 0; flashes.length = 0; trail.length = 0;
   shake = 0; flash = 0; newBest = false; overT = 0; overCool = 0;
@@ -952,7 +1034,7 @@ function endGame(reason){
   overT = 0; overCool = 0.6;
   if(mode === 'endless' && score > best){ best = score; newBest = true; lsSet('fruitstorm.best', String(best)); }
   if(mode === 'endless'){
-    coinsWon = earnCoins(false, 0, Math.floor(elapsed/15));
+    coinsWon = earnCoins(false, 0, Math.floor(elapsed/15) + showerCoins);
     if(elapsed > bestTime){ bestTime = elapsed; lsSet('fruitstorm.besttime', String(Math.round(bestTime))); }
   } else coinsWon = earnCoins(false, 0);
   applyOrientation();
@@ -983,6 +1065,15 @@ function update(dt){
       stormTier = nt;
       banner = {txt:'STORM ' + nt, life:1.5, max:1.5};
       sfxCombo(4);
+      startCoinShower(nt);
+    }
+    if(showerT > 0){
+      showerT -= dt;
+      if(showerQueue > 0){
+        showerGap -= dt;
+        if(showerGap <= 0){ spawnCoin(); showerQueue -= 1; showerGap = 0.34; }
+      }
+      if(showerT <= 0){ showerT = 0; showerQueue = 0; }
     }
   }
   if(banner){ banner.life -= dt; if(banner.life <= 0) banner = null; }
@@ -1002,7 +1093,7 @@ function update(dt){
     o.rot += o.spin*dt;
     if(o.vy > 0 && o.y > H + o.r*2.6 + COUNTER){
       objs.splice(i,1);
-      if(state === 'play' && !o.bomb) onMiss(o);
+      if(state === 'play' && !o.bomb && !o.coin) onMiss(o);
       continue;
     }
     if(o.x < -W*0.6 || o.x > W*1.6) objs.splice(i,1);
@@ -1224,6 +1315,7 @@ function drawHUD(g){
   if(freezeT > 0) chips.push({t:'FREEZE ' + freezeT.toFixed(1), c:'#9fe6ff'});
   if(dblT > 0) chips.push({t:'x2  ' + dblT.toFixed(1), c:'#ffd45c'});
   if(shield > 0) chips.push({t:'SHIELD', c:'#9cf0b8'});
+  if(showerCoins > 0) chips.push({t:'+' + showerCoins + ' COIN', c:'#ffd45c'});
   var chy = ly + lr*2.4;
   for(var ci=0;ci<chips.length;ci++){
     var cfs = Math.max(9, fs*0.26), chh = Math.max(15, fs*0.38);
@@ -1654,6 +1746,7 @@ function render(){
     ctx.translate(o.x, o.y);
     ctx.rotate(o.rot);
     if(o.bomb) drawBomb(ctx, o.r, T);
+    else if(o.coin){ drawCoinGlow(ctx, o.r); drawCoin(ctx, o.r, o.rot); }
     else if(o.type === 'power') drawPower(ctx, o.kind, o.r, T);
     else {
       if(o.type === RARE_KEY) drawRareGlow(ctx, o.r);
@@ -1935,6 +2028,10 @@ window.KURA = {
   get shield(){ return shield; },
   get powerLabel(){ return pl ? pl.txt : null; },
   get coinsWon(){ return coinsWon; },
+  get showerCoins(){ return showerCoins; },
+  get showerT(){ return showerT; },
+  spawnCoin: spawnCoin,
+  startShower: startCoinShower,
   get powerSliced(){ return powerSliced; },
   get stormTier(){ return stormTier; },
   get banner(){ return banner ? banner.txt : null; },
