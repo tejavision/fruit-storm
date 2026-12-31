@@ -1185,7 +1185,7 @@ function inMute(x,y){
 }
 
 function targetText(){
-  if(mode !== 'level' || !level) return 'BEST ' + best;
+  if(mode !== 'level' || !level) return '';
   var t = level.target;
   if(t.kind === 'score') return 'SCORE ' + score + ' / ' + t.value;
   if(t.kind === 'items') return 'ITEMS ' + itemsSliced + ' / ' + t.value;
@@ -1243,9 +1243,12 @@ function drawHUD(g){
   g.font = '700 ' + Math.max(11, fs*0.34) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.48)';
   g.fillText(mode === 'level' ? ('LEVEL ' + (levelIdx+1)) : ('STORM ' + stormTier), W/2, y0 + 1);
-  g.font = '700 ' + Math.max(11, fs*0.32) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
-  g.fillStyle = 'rgba(255,255,255,0.86)';
-  g.fillText(targetText(), W/2, y0 + 1 + fs*0.46);
+  var tt = targetText();
+  if(tt){
+    g.font = '700 ' + Math.max(11, fs*0.32) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    g.fillStyle = 'rgba(255,255,255,0.86)';
+    g.fillText(tt, W/2, y0 + 1 + fs*0.46);
+  }
   if(mode === 'level' && level && level.time){
     g.font = '700 ' + Math.max(11, fs*0.36) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
     g.fillStyle = timeLeft <= 5 ? '#ff6b5a' : 'rgba(255,212,92,0.95)';
@@ -1706,13 +1709,25 @@ function render(){
 
   if(banner){
     var bfa = Math.min(1, banner.life / (banner.max*0.55));
+    var bfs = Math.max(18, R*0.72);
+    var prevBase = ctx.textBaseline;
     ctx.textAlign = 'center';
-    ctx.font = '800 ' + Math.max(18, R*0.72) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 ' + bfs + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    var btw = ctx.measureText(banner.txt).width;
+    var bpad = Math.max(16, bfs*0.5), bhh = Math.max(34, bfs*1.5);
+    var bbx = W/2 - btw/2 - bpad, bby = H*0.40 - bhh/2;
     ctx.globalAlpha = bfa;
-    ctx.fillStyle = '#ff6b3d';
+    ctx.fillStyle = 'rgba(10,7,16,0.74)';
+    roundRect(ctx, bbx, bby, btw + bpad*2, bhh, bhh*0.34); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,124,72,0.9)';
+    ctx.lineWidth = 2;
+    roundRect(ctx, bbx, bby, btw + bpad*2, bhh, bhh*0.34); ctx.stroke();
+    ctx.fillStyle = '#fff1d8';
     ctx.fillText(banner.txt, W/2, H*0.40);
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
+    ctx.textBaseline = prevBase;
   }
   if(plOut || pl){
     var lfs = Math.max(16, R*0.64);
