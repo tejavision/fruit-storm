@@ -57,6 +57,23 @@ var itemsSliced = 0, bestCombo = 0, clearT = 0, rareSliced = 0, timeLeft = 0, in
 var slowT = 0, slowCool = 0;
 var freezeT = 0, dblT = 0, shield = 0;
 var pl = null, plOut = null, coinsWon = 0;
+var stormTier = 1, banner = null;
+var ENDLESS_TIERS = [
+  {at:0,   gap:1.18, wave:1, bomb:0,    bombAt:999},
+  {at:22,  gap:1.00, wave:2, bomb:0,    bombAt:999},
+  {at:45,  gap:0.88, wave:2, bomb:0.10, bombAt:8},
+  {at:70,  gap:0.78, wave:3, bomb:0.13, bombAt:6},
+  {at:100, gap:0.70, wave:3, bomb:0.16, bombAt:5},
+  {at:135, gap:0.62, wave:4, bomb:0.19, bombAt:4},
+  {at:175, gap:0.56, wave:4, bomb:0.22, bombAt:3},
+  {at:220, gap:0.50, wave:4, bomb:0.25, bombAt:2}
+];
+function tierFor(t){
+  var k = 1;
+  for(var i=0;i<ENDLESS_TIERS.length;i++) if(t >= ENDLESS_TIERS[i].at) k = i+1;
+  return k;
+}
+var bestTime = parseInt(lsGet('fruitstorm.besttime','0'),10) || 0;
 var newBest = false, overReason = '', overT = 0, overCool = 0;
 var shake = 0, shakeX = 0, shakeY = 0, flash = 0;
 var waveT = 1.0, elapsed = 0;
@@ -599,20 +616,17 @@ function spawnWave(){
     if(t > c.waveAt*2 && Math.random() < 0.40) n++;
     n = Math.min(n, c.waveMax);
   } else {
-    if(t > 18 && Math.random() < 0.40) n++;
-    if(t > 45 && Math.random() < 0.35) n++;
-    if(t > 75 && Math.random() < 0.30) n++;
-    n = Math.min(n, 3);
+    var row = ENDLESS_TIERS[stormTier-1] || ENDLESS_TIERS[ENDLESS_TIERS.length-1];
+    n = row.wave;
   }
   var bombChance = c ? (t < c.bombFrom ? 0 : Math.min(c.bombMax, c.bombBase + t*c.bombSlope))
-                     : (t < 8 ? 0 : Math.min(0.26, 0.09 + t*0.0016));
+                     : (t < row.bombAt ? 0 : row.bomb);
   var usedBomb = false;
   for(var i=0;i<n;i++){
     if(!usedBomb && Math.random() < bombChance){ spawnObj('bomb'); usedBomb = true; }
     else spawnObj();
   }
-  var iv = c ? clamp(c.gap0 - t*c.gapSlope, c.gapMin, c.gap0)
-             : clamp(1.18 - elapsed*0.0085, 0.44, 1.18);
+  var iv = c ? clamp(c.gap0 - t*c.gapSlope, c.gapMin, c.gap0) : row.gap;
   waveT = iv * rand(0.85, 1.15);
 }
 
@@ -869,6 +883,7 @@ function resetRun(){
   slowT = 0; slowCool = 0;
   freezeT = 0; dblT = 0; shield = 0;
   pl = null; plOut = null; coinsWon = 0;
+  stormTier = 1; banner = null;
   objs.length = 0; halves.length = 0; parts.length = 0;
   pops.length = 0; flashes.length = 0; trail.length = 0;
   shake = 0; flash = 0; newBest = false; overT = 0; overCool = 0;
@@ -906,8 +921,8 @@ function startGame(){
   if(mode === 'endless') startEndless();
   else startLevel(levelIdx < 0 ? 0 : levelIdx);
 }
-function earnCoins(cleared, stars){
-  var c = Math.floor(score/4) + (cleared ? (stars >= 3 ? 18 : (stars === 2 ? 10 : 5)) : 0);
+function earnCoins(cleared, stars, bonus){
+  var c = Math.floor(score/4) + (cleared ? (stars >= 3 ? 18 : (stars === 2 ? 10 : 5)) : 0) + (bonus || 0);
   prog.coins = (prog.coins || 0) + c;
   saveProg();
   return c;
@@ -936,7 +951,10 @@ function endGame(reason){
   overReason = reason;
   overT = 0; overCool = 0.6;
   if(mode === 'endless' && score > best){ best = score; newBest = true; lsSet('fruitstorm.best', String(best)); }
-  coinsWon = earnCoins(false, 0);
+  if(mode === 'endless'){
+    coinsWon = earnCoins(false, 0, Math.floor(elapsed/15));
+    if(elapsed > bestTime){ bestTime = elapsed; lsSet('fruitstorm.besttime', String(Math.round(bestTime))); }
+  } else coinsWon = earnCoins(false, 0);
   applyOrientation();
 }
 function checkTarget(){
@@ -958,6 +976,16 @@ function update(dt){
     introT -= dt;
     if(introT <= 0) beginPlay();
   }
+
+  if(mode === 'endless' && state === 'play'){
+    var nt = tierFor(elapsed);
+    if(nt > stormTier){
+      stormTier = nt;
+      banner = {txt:'STORM ' + nt, life:1.5, max:1.5};
+      sfxCombo(4);
+    }
+  }
+  if(banner){ banner.life -= dt; if(banner.life <= 0) banner = null; }
 
   if(state === 'play'){
     elapsed += dt;
@@ -1214,7 +1242,7 @@ function drawHUD(g){
   g.textAlign = 'center';
   g.font = '700 ' + Math.max(11, fs*0.34) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.48)';
-  g.fillText(mode === 'level' ? ('LEVEL ' + (levelIdx+1)) : 'ENDLESS', W/2, y0 + 1);
+  g.fillText(mode === 'level' ? ('LEVEL ' + (levelIdx+1)) : ('STORM ' + stormTier), W/2, y0 + 1);
   g.font = '700 ' + Math.max(11, fs*0.32) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.86)';
   g.fillText(targetText(), W/2, y0 + 1 + fs*0.46);
@@ -1288,11 +1316,11 @@ function starTotal(){
   for(var k in prog.stars) if(prog.stars.hasOwnProperty(k)) t += prog.stars[k] || 0;
   return t;
 }
-function btnRow(){
+function btnRow(low){
   var bw = Math.min(W*0.27, 156), bh = Math.max(40, Math.min(H*0.12, 54));
   var gap = Math.min(W*0.04, 24);
   var x0 = W/2 - (bw*2 + gap)/2;
-  var y = Math.min(H*0.70, H - bh - 14 - safe.b);
+  var y = low ? (H - bh - 12 - safe.b) : Math.min(H*0.70, H - bh - 14 - safe.b);
   return {a:{x:x0, y:y, w:bw, h:bh}, b:{x:x0+bw+gap, y:y, w:bw, h:bh}};
 }
 function inRect(r,x,y){ return !!r && x>=r.x && x<=r.x+r.w && y>=r.y && y<=r.y+r.h; }
@@ -1556,12 +1584,17 @@ function drawClear(g){
   }
 
   if(overCool <= 0){
-    var br = btnRow();
+    var br = btnRow(true);
     var last = levelIdx >= LEVELS.length-1;
     button(g, br.a, last ? 'LEVELS' : 'NEXT', true);
     button(g, br.b, last ? 'AGAIN' : 'LEVELS', false);
   }
   g.textAlign = 'left';
+}
+
+function fmtTime(sec){
+  var m = Math.floor(sec/60), s2 = Math.floor(sec%60);
+  return m + ':' + (s2 < 10 ? '0' : '') + s2;
 }
 
 function drawOver(g){
@@ -1586,14 +1619,18 @@ function drawOver(g){
   g.font = '600 ' + Math.max(12, tfs*0.32) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle = 'rgba(255,255,255,0.55)';
   g.fillText(mode === 'level' ? targetText() : (newBest ? 'NEW BEST' : ('BEST ' + best)), W/2, H*0.40 + sfs*1.05);
-  if(coinsWon > 0){
+  if(mode === 'endless'){
+    g.fillStyle = 'rgba(255,255,255,0.62)';
+    g.font = '700 ' + Math.max(12, tfs*0.30) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    g.fillText('SURVIVED ' + fmtTime(elapsed) + '   ·   BEST ' + fmtTime(bestTime) + (coinsWon > 0 ? ('   ·   +' + coinsWon + ' COINS') : ''), W/2, H*0.40 + sfs*1.42);
+  } else if(coinsWon > 0){
     g.fillStyle = '#ffd45c';
     g.font = '800 ' + Math.max(12, sfs*0.34) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
     g.fillText('+' + coinsWon + ' COINS', W/2, H*0.40 + sfs*1.42);
   }
 
   if(overCool <= 0){
-    var br = btnRow();
+    var br = btnRow(true);
     button(g, br.a, 'RETRY', true);
     button(g, br.b, 'LEVELS', false);
   }
@@ -1667,6 +1704,16 @@ function render(){
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
 
+  if(banner){
+    var bfa = Math.min(1, banner.life / (banner.max*0.55));
+    ctx.textAlign = 'center';
+    ctx.font = '800 ' + Math.max(18, R*0.72) + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    ctx.globalAlpha = bfa;
+    ctx.fillStyle = '#ff6b3d';
+    ctx.fillText(banner.txt, W/2, H*0.40);
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+  }
   if(plOut || pl){
     var lfs = Math.max(16, R*0.64);
     ctx.textAlign = 'center';
@@ -1755,7 +1802,7 @@ cv.addEventListener('pointerdown', function(e){
   }
   if(state === 'clear'){
     if(overCool > 0) return;
-    var br = btnRow(), lastLvl = levelIdx >= LEVELS.length-1;
+    var br = btnRow(true), lastLvl = levelIdx >= LEVELS.length-1;
     if(inRect(br.a, p.x, p.y)){
       if(lastLvl){ state = 'menu'; applyOrientation(); } else startLevel(levelIdx+1);
       return;
@@ -1768,7 +1815,7 @@ cv.addEventListener('pointerdown', function(e){
   }
   if(state === 'over'){
     if(overCool > 0) return;
-    var br2 = btnRow();
+    var br2 = btnRow(true);
     if(inRect(br2.a, p.x, p.y)){ if(mode === 'endless') startEndless(); else startLevel(levelIdx); return; }
     if(inRect(br2.b, p.x, p.y)){ state = 'menu'; applyOrientation(); return; }
     return;
@@ -1874,6 +1921,9 @@ window.KURA = {
   get powerLabel(){ return pl ? pl.txt : null; },
   get coinsWon(){ return coinsWon; },
   get powerSliced(){ return powerSliced; },
+  get stormTier(){ return stormTier; },
+  get banner(){ return banner ? banner.txt : null; },
+  get bestTime(){ return bestTime; },
   shopRects: function(){ return shopRects(); },
   shop: function(){ state = 'shop'; applyOrientation(); },
   buy: buyOrEquip,
@@ -1891,7 +1941,7 @@ window.KURA = {
   menuButtons: function(){ return menuButtons(); },
   nextLevelIdx: function(){ return nextLevelIdx(); },
   starTotal: function(){ return starTotal(); },
-  btnRow: function(){ return btnRow(); },
+  btnRow: function(low){ return btnRow(low); },
   levels: LEVELS,
   spawn: function(t){ return spawnObj(t); },
   slice: function(x0,y0,x1,y1){ return doSlice(x0,y0,x1,y1); },
