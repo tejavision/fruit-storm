@@ -54,6 +54,7 @@ var state = 'menu';        // menu | play | clear | over
 var score = 0, best = 0, lives = 3;
 var mode = 'level', levelIdx = 0, level = null;
 var itemsSliced = 0, bestCombo = 0, clearT = 0, rareSliced = 0, timeLeft = 0, introT = 0;
+var slowT = 0, slowCool = 0;
 var newBest = false, overReason = '', overT = 0, overCool = 0;
 var shake = 0, shakeX = 0, shakeY = 0, flash = 0;
 var waveT = 1.0, elapsed = 0;
@@ -601,6 +602,7 @@ function sliceFruit(o, ang){
   comboCount += 1;
   comboPts += pts;
   comboTimer = 0.42;
+  if(comboCount >= 4 && slowCool <= 0){ slowT = 0.30; slowCool = 1.1; }
   lastSliceX = o.x; lastSliceY = o.y;
 
   var nx = Math.cos(ang + Math.PI/2), ny = Math.sin(ang + Math.PI/2);
@@ -735,6 +737,7 @@ function resetRun(){
   itemsSliced = 0; bestCombo = 0; clearT = 0; rareSliced = 0;
   timeLeft = level && level.time ? level.time : 0;
   comboCount = 0; comboPts = 0; comboTimer = 0;
+  slowT = 0; slowCool = 0;
   objs.length = 0; halves.length = 0; parts.length = 0;
   pops.length = 0; flashes.length = 0; trail.length = 0;
   shake = 0; flash = 0; newBest = false; overT = 0; overCool = 0;
@@ -893,6 +896,7 @@ function update(dt){
     shakeY = (Math.random()*2-1)*m2;
   } else { shakeX = 0; shakeY = 0; }
 
+  if(slowCool > 0) slowCool -= dt;
   if(flash > 0) flash = Math.max(0, flash - dt*1.8);
   if(overCool > 0) overCool -= dt;
   if(state === 'over') overT += dt;
@@ -960,22 +964,30 @@ function drawTrail(g){
   var now = T, n = trail.length;
   g.lineCap = 'round'; g.lineJoin = 'round';
   for(var pass=0; pass<3; pass++){
-    var base = pass===0 ? 16 : (pass===1 ? 8 : 4.5);
-    var alp  = pass===0 ? 0.07 : (pass===1 ? 0.45 : 1.0);
+    var base = pass===0 ? 15 : (pass===1 ? 8 : 4);
+    var alp  = pass===0 ? 0.06 : (pass===1 ? 0.42 : 1.0);
     for(var i=1;i<n;i++){
       var a = trail[i-1], b = trail[i];
       var age = (now - b.t) / 0.28;
       if(age > 1) continue;
       if(age < 0) age = 0;
       var head = i / (n-1);
-      var taper = 0.42 + 0.58*head;
+      var dx = b.x - a.x, dy = b.y - a.y;
+      var spd = Math.sqrt(dx*dx + dy*dy);
+      var sf = clamp(spd/26, 0.55, 1.55);
+      var taper = 0.16 + 0.84*Math.pow(head, 1.5);
       g.strokeStyle = 'rgba(255,255,255,' + (alp*(1-age)*taper).toFixed(3) + ')';
-      g.lineWidth = Math.max(0.7, base*taper*(1 - age*0.35));
+      g.lineWidth = Math.max(0.7, base*taper*sf*(1 - age*0.30));
       g.beginPath();
       g.moveTo(a.x, a.y);
       g.lineTo(b.x, b.y);
       g.stroke();
     }
+  }
+  var tip = trail[n-1];
+  if(now - tip.t < 0.12){
+    g.fillStyle = 'rgba(255,255,255,0.80)';
+    g.beginPath(); g.arc(tip.x, tip.y, 2.8, 0, TAU); g.fill();
   }
 }
 
@@ -1403,9 +1415,11 @@ function frame(now){
   var dt = (now - last)/1000;
   last = now;
   if(dt > 0.06) dt = 0.06;
+  var ts = slowT > 0 ? 0.40 : 1;
+  if(slowT > 0) slowT -= dt;
   acc += dt;
   var h = 1/120, guard = 0;
-  while(acc >= h && guard < 10){ update(h); acc -= h; guard++; }
+  while(acc >= h && guard < 10){ update(h*ts); acc -= h; guard++; }
   if(guard >= 10) acc = 0;
   render();
   requestAnimationFrame(frame);
@@ -1548,6 +1562,8 @@ window.KURA = {
   get rareSliced(){ return rareSliced; },
   get timeLeft(){ return timeLeft; },
   get introT(){ return introT; },
+  get slowT(){ return slowT; },
+  trail: trail,
   targetHuman: function(){ return level ? targetHuman() : ''; },
   skipIntro: beginPlay,
   startLevelNow: function(i){ var ok = startLevel(i); if(ok) beginPlay(); return ok; },
