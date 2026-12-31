@@ -56,6 +56,7 @@ var mode = 'level', levelIdx = 0, level = null;
 var itemsSliced = 0, bestCombo = 0, clearT = 0, rareSliced = 0, timeLeft = 0, introT = 0;
 var slowT = 0, slowCool = 0;
 var freezeT = 0, dblT = 0, shield = 0;
+var pl = null, plOut = null;
 var newBest = false, overReason = '', overT = 0, overCool = 0;
 var shake = 0, shakeX = 0, shakeY = 0, flash = 0;
 var waveT = 1.0, elapsed = 0;
@@ -694,7 +695,8 @@ function applyPower(kind, x, y){
   if(kind === 'freeze'){ freezeT = 2.6; label = 'FREEZE'; col = '#9fe6ff'; }
   else if(kind === 'double'){ dblT = 8; label = 'DOUBLE POINTS'; col = '#ffd45c'; }
   else { shield = 1; label = 'BOMB SHIELD'; col = '#9cf0b8'; }
-  pops.push({x:x, y:y - R*1.2, txt:label, life:1.0, max:1.0, c:col, size:Math.max(14, R*0.50)});
+  if(pl) plOut = {txt:pl.txt, c:pl.c, life:0.15, max:0.15, rise:pl.rise};
+  pl = {txt:label, c:col, life:1.0, max:1.0, rise:0};
   for(var i=0;i<12;i++){
     var pa = rand(0, TAU), sp = rand(60, 260);
     parts.push({x:x, y:y, vx:Math.cos(pa)*sp, vy:Math.sin(pa)*sp, r:rand(1.6,3.6),
@@ -832,6 +834,7 @@ function resetRun(){
   comboCount = 0; comboPts = 0; comboTimer = 0;
   slowT = 0; slowCool = 0;
   freezeT = 0; dblT = 0; shield = 0;
+  pl = null; plOut = null;
   objs.length = 0; halves.length = 0; parts.length = 0;
   pops.length = 0; flashes.length = 0; trail.length = 0;
   shake = 0; flash = 0; newBest = false; overT = 0; overCool = 0;
@@ -992,6 +995,8 @@ function update(dt){
   } else { shakeX = 0; shakeY = 0; }
 
   if(slowCool > 0) slowCool -= dt;
+  if(pl){ pl.life -= dt; pl.rise += 20*dt; if(pl.life <= 0) pl = null; }
+  if(plOut){ plOut.life -= dt; plOut.rise += 20*dt; if(plOut.life <= 0) plOut = null; }
   if(freezeT > 0) freezeT = Math.max(0, freezeT - dt);
   if(dblT > 0) dblT = Math.max(0, dblT - dt);
   if(flash > 0) flash = Math.max(0, flash - dt*1.8);
@@ -1509,6 +1514,25 @@ function render(){
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
 
+  if(plOut || pl){
+    var lfs = Math.max(16, R*0.64);
+    ctx.textAlign = 'center';
+    ctx.font = '800 ' + lfs + 'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+    if(plOut){
+      ctx.globalAlpha = Math.max(0, plOut.life / plOut.max) * 0.8;
+      ctx.fillStyle = plOut.c;
+      ctx.fillText(plOut.txt, W/2, H*0.26 - plOut.rise);
+    }
+    if(pl){
+      var a = Math.min(1, pl.life / (pl.max*0.55));
+      ctx.globalAlpha = a;
+      ctx.fillStyle = pl.c;
+      ctx.fillText(pl.txt, W/2, H*0.26 - pl.rise);
+    }
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+  }
+
   ctx.restore();
 
   if(flash > 0){
@@ -1683,6 +1707,8 @@ window.KURA = {
   get freezeT(){ return freezeT; },
   get dblT(){ return dblT; },
   get shield(){ return shield; },
+  get powerLabel(){ return pl ? pl.txt : null; },
+  get powerLabelOut(){ return plOut ? plOut.txt : null; },
   spawnPower: function(k){ var o = spawnObj('power'); if(o && k) o.kind = k; return o; },
   trail: trail,
   targetHuman: function(){ return level ? targetHuman() : ''; },
