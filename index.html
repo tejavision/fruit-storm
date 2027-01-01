@@ -81,6 +81,7 @@ var waveT = 1.0, elapsed = 0;
 var comboCount = 0, comboPts = 0, comboTimer = 0, lastSliceX = 0, lastSliceY = 0;
 
 var objs = [], halves = [], parts = [], pops = [], flashes = [], trail = [];
+var spawnQ = [];
 var muted = false, actx = null, master = null, _nb = null;
 
 var BIG = 4000;
@@ -166,6 +167,7 @@ function remap(pw, ph){
   for(i=0;i<pops.length;i++){ pops[i].x*=sx; pops[i].y*=sy; }
   for(i=0;i<flashes.length;i++){ flashes[i].x*=sx; flashes[i].y*=sy; }
   for(i=0;i<trail.length;i++){ trail[i].x*=sx; trail[i].y*=sy; }
+  for(i=0;i<spawnQ.length;i++){ spawnQ[i].opt.x *= sx; }
 }
 
 function resize(){
@@ -607,7 +609,7 @@ function newDetail(){
   return d;
 }
 
-function spawnObj(type){
+function spawnObj(type, opt){
   if(objs.length > 11) return null;
   var bomb = (type === 'bomb');
   if(!bomb && !type){
@@ -629,17 +631,18 @@ function spawnObj(type){
     kind: (type === 'power') ? pick(['freeze','double','shield']) : null,
     r: r,
     d: newDetail(),
-    x: rand(W*0.13, W*0.87),
+    x: (opt && typeof opt.x === 'number') ? clamp(opt.x, W*0.07, W*0.93) : rand(W*0.13, W*0.87),
     y: H + r*1.5 + COUNTER,
     rot: (type === 'power') ? 0 : rand(0, TAU),
     spin: (type === 'power') ? 0 : rand(-1.7, 1.7),
     hitR: bomb ? r*1.15 : r*(f.hit || 1.0),
     vx: 0, vy: 0, dead: false
   };
-  var apex = H * rand(0.50, 0.80);
+  var apex = H * ((opt && typeof opt.apex === 'number') ? opt.apex : rand(0.50, 0.80));
   o.vy = -Math.sqrt(2*GRAV*apex);
   var tApex = -o.vy / GRAV;
-  var tx = clamp(o.x + rand(-0.34,0.34)*W, W*0.08, W*0.92);
+  var drift = (opt && typeof opt.drift === 'number') ? opt.drift : 0.34;
+  var tx = clamp(o.x + rand(-drift,drift)*W, W*0.08, W*0.92);
   o.vx = (tx - o.x) / tApex;
   objs.push(o);
   return o;
@@ -686,6 +689,32 @@ function collectCoin(o){
   sfxCombo(3);
 }
 
+function patternSlots(n){
+  var pat = pick(['line','arc','arc','cluster','scatter']);
+  var slots = [], i, f;
+  var baseApex = rand(0.58, 0.74);
+  if(n <= 1) return [{x: rand(W*0.20, W*0.80), apex: rand(0.56, 0.76), d: 0}];
+  if(pat === 'line'){
+    var span = Math.min(W*0.66, n*W*0.16);
+    var x0 = clamp(W/2 - span/2, W*0.10, W*0.90 - span);
+    for(i=0;i<n;i++) slots.push({x: x0 + span*i/(n-1), apex: baseApex + rand(-0.015,0.015), d: i*0.02});
+  } else if(pat === 'arc'){
+    var span2 = Math.min(W*0.70, n*W*0.17);
+    var xa = clamp(W/2 - span2/2, W*0.08, W*0.92 - span2);
+    for(i=0;i<n;i++){
+      f = i/(n-1);
+      slots.push({x: xa + span2*f, apex: baseApex - 0.10 + 0.20*Math.sin(Math.PI*f), d: Math.abs(f-0.5)*0.12});
+    }
+  } else if(pat === 'cluster'){
+    var cx = rand(W*0.28, W*0.72);
+    for(i=0;i<n;i++) slots.push({x: clamp(cx + (i-(n-1)/2)*W*0.105 + rand(-W*0.008,W*0.008), W*0.08, W*0.92),
+                                 apex: baseApex + rand(-0.035,0.035), d: i*0.015});
+  } else {
+    for(i=0;i<n;i++) slots.push({x: rand(W*0.13, W*0.87), apex: rand(0.50,0.80), d: i*0.03});
+  }
+  return slots;
+}
+
 function spawnWave(){
   if(objs.length > 10) return;
   var t = elapsed, c = (mode === 'level' && level) ? level : null;
@@ -700,11 +729,17 @@ function spawnWave(){
   }
   var bombChance = c ? (t < c.bombFrom ? 0 : Math.min(c.bombMax, c.bombBase + t*c.bombSlope))
                      : (t < row.bombAt ? 0 : row.bomb);
-  var usedBomb = false;
   if(showerT > 0) bombChance = 0;   // tier shower is pure reward: no bombs while he collects
+  // one bomb at most, and a bomb wave stays loose so a shaped row never hides one
+  var bombAt = -1;
+  if(Math.random() < bombChance) bombAt = (Math.random()*n)|0;
+  var slots = (bombAt >= 0) ? null : patternSlots(n);
   for(var i=0;i<n;i++){
-    if(!usedBomb && Math.random() < bombChance){ spawnObj('bomb'); usedBomb = true; }
-    else spawnObj();
+    if(i === bombAt){ spawnObj('bomb'); continue; }
+    var sl = slots ? slots[i] : null;
+    if(!sl) spawnObj();
+    else if(sl.d > 0.02) spawnQ.push({t: sl.d, opt: {x: sl.x, apex: sl.apex, drift: 0.025}});
+    else spawnObj(null, {x: sl.x, apex: sl.apex, drift: 0.025});
   }
   var iv = c ? clamp(c.gap0 - t*c.gapSlope, c.gapMin, c.gap0) : row.gap;
   waveT = iv * rand(0.85, 1.15);
@@ -967,6 +1002,7 @@ function resetRun(){
   stormTier = 1; banner = null;
   showerT = 0; showerQueue = 0; showerGap = 0; showerCoins = 0;
   objs.length = 0; halves.length = 0; parts.length = 0;
+  spawnQ.length = 0;
   pops.length = 0; flashes.length = 0; trail.length = 0;
   shake = 0; flash = 0; newBest = false; overT = 0; overCool = 0;
   ensureAudio();
@@ -1082,6 +1118,10 @@ function update(dt){
     elapsed += dt;
     waveT -= dt;
     if(waveT <= 0) spawnWave();
+    for(var qi=spawnQ.length-1;qi>=0;qi--){
+      spawnQ[qi].t -= dt;
+      if(spawnQ[qi].t <= 0){ var qq = spawnQ[qi]; spawnQ.splice(qi,1); spawnObj(null, qq.opt); }
+    }
   }
 
   var gm = (freezeT > 0) ? 0.45 : 1;
@@ -2056,6 +2096,10 @@ window.KURA = {
   btnRow: function(low){ return btnRow(low); },
   levels: LEVELS,
   spawn: function(t){ return spawnObj(t); },
+  patternSlots: patternSlots,
+  waveNow: function(){ spawnWave(); },
+  spawnAt: function(x, apex){ return spawnObj(null, {x:x, apex:apex}); },
+  get spawnQueued(){ return spawnQ.length; },
   slice: function(x0,y0,x1,y1){ return doSlice(x0,y0,x1,y1); },
   step: function(sec){ var n = Math.round(sec*120); for(var i=0;i<n;i++) update(1/120); },
   render: render,
