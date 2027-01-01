@@ -234,28 +234,88 @@ function noiseBuf(){
   for(var i=0;i<n;i++) d[i] = Math.random()*2-1;
   _nb = b; return _nb;
 }
-function sfxSlice(){
+var SLICE_SFX = {
+  gumdrop: {bp:1500, q:1.20, dec:0.14, tone:560,  tone2:190,  toneGain:0.07, thud:0},
+  wrapped: {bp:1900, q:1.30, dec:0.12, tone:640,  tone2:240,  toneGain:0.06, thud:0},
+  lolli:   {bp:2400, q:1.60, dec:0.10, tone:760,  tone2:300,  toneGain:0.06, thud:0},
+  bean:    {bp:1250, q:1.10, dec:0.13, tone:480,  tone2:170,  toneGain:0.06, thud:0},
+  choc:    {bp:620,  q:0.80, dec:0.18, tone:300,  tone2:120,  toneGain:0.09, thud:1},
+  crystal: {bp:3200, q:2.20, dec:0.22, tone:1500, tone2:2100, toneGain:0.05, thud:0},
+  prism:   {bp:2700, q:2.00, dec:0.26, tone:1700, tone2:2300, toneGain:0.05, thud:0}
+};
+var lastSfx = null;
+
+function sfxSlice(kind){
   if(!actx || muted) return;
+  var cfg = SLICE_SFX[kind] || SLICE_SFX.gumdrop;
+  var freq = cfg.bp + Math.random()*cfg.bp*0.18;
+  lastSfx = {name:'slice', kind:kind || 'gumdrop', bp:Math.round(freq)};
   var t = actx.currentTime;
   try{
     var s = actx.createBufferSource(); s.buffer = noiseBuf();
     var bp = actx.createBiquadFilter(); bp.type='bandpass';
-    bp.frequency.value = 1700 + Math.random()*1100; bp.Q.value = 1.2;
+    bp.frequency.value = freq; bp.Q.value = cfg.q;
     var g = actx.createGain();
     g.gain.setValueAtTime(0.0001,t);
     g.gain.linearRampToValueAtTime(0.30,t+0.008);
-    g.gain.exponentialRampToValueAtTime(0.0008,t+0.14);
+    g.gain.exponentialRampToValueAtTime(0.0008,t+cfg.dec);
     s.connect(bp); bp.connect(g); g.connect(master);
-    s.start(t); s.stop(t+0.17);
+    s.start(t); s.stop(t+cfg.dec+0.04);
 
     var o = actx.createOscillator(); o.type='triangle';
-    o.frequency.setValueAtTime(560,t);
-    o.frequency.exponentialRampToValueAtTime(190,t+0.10);
+    o.frequency.setValueAtTime(cfg.tone,t);
+    o.frequency.exponentialRampToValueAtTime(cfg.tone2,t+cfg.dec*0.72);
     var g2 = actx.createGain();
-    g2.gain.setValueAtTime(0.07,t);
-    g2.gain.exponentialRampToValueAtTime(0.0005,t+0.12);
+    g2.gain.setValueAtTime(cfg.toneGain,t);
+    g2.gain.exponentialRampToValueAtTime(0.0005,t+cfg.dec*0.85);
     o.connect(g2); g2.connect(master);
-    o.start(t); o.stop(t+0.14);
+    o.start(t); o.stop(t+cfg.dec+0.02);
+
+    if(cfg.thud){
+      var o3 = actx.createOscillator(); o3.type='sine';
+      o3.frequency.setValueAtTime(150,t);
+      o3.frequency.exponentialRampToValueAtTime(70,t+0.16);
+      var g3 = actx.createGain();
+      g3.gain.setValueAtTime(0.16,t);
+      g3.gain.exponentialRampToValueAtTime(0.0006,t+0.18);
+      o3.connect(g3); g3.connect(master); o3.start(t); o3.stop(t+0.2);
+    }
+  }catch(e){}
+}
+
+function sfxFail(){
+  if(!actx || muted) return;
+  lastSfx = {name:'fail'};
+  var t = actx.currentTime;
+  try{
+    var notes = [392, 294];
+    for(var i=0;i<2;i++){
+      var o = actx.createOscillator(); o.type='square';
+      var st = t + i*0.14;
+      o.frequency.setValueAtTime(notes[i], st);
+      o.frequency.exponentialRampToValueAtTime(notes[i]*0.72, st+0.16);
+      var g = actx.createGain();
+      g.gain.setValueAtTime(0.0001, st);
+      g.gain.linearRampToValueAtTime(0.055, st+0.012);
+      g.gain.exponentialRampToValueAtTime(0.0004, st+0.20);
+      o.connect(g); g.connect(master); o.start(st); o.stop(st+0.22);
+    }
+  }catch(e){}
+}
+
+function sfxCoinTick(){
+  if(!actx || muted) return;
+  lastSfx = {name:'coin'};
+  var t = actx.currentTime;
+  try{
+    var o = actx.createOscillator(); o.type='triangle';
+    o.frequency.setValueAtTime(1180,t);
+    o.frequency.setValueAtTime(1560,t+0.05);
+    var g = actx.createGain();
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.linearRampToValueAtTime(0.07,t+0.008);
+    g.gain.exponentialRampToValueAtTime(0.0004,t+0.14);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t+0.16);
   }catch(e){}
 }
 function sfxCombo(n){
@@ -273,6 +333,7 @@ function sfxCombo(n){
 }
 function sfxRare(){
   if(!actx || muted) return;
+  lastSfx = {name:'rare'};
   var t = actx.currentTime;
   try{
     for(var i=0;i<3;i++){
@@ -822,7 +883,7 @@ function sliceFruit(o, ang){
   if(rare){
     pops.push({x:o.x, y:o.y - o.r*1.9, txt:'RARE', life:0.95, max:0.95, c:'#ffe9a8', size:Math.max(13, R*0.44)});
     sfxRare();
-  } else sfxSlice();
+  } else sfxSlice(o.type);
 }
 
 function applyPower(kind, x, y){
@@ -1061,6 +1122,7 @@ function clearLevel(){
   if(levelIdx+1 < LEVELS.length && levelIdx+1 > prog.unlocked) prog.unlocked = levelIdx+1;
   saveProg();
   sfxClear();
+  if(coinsWon > 0) sfxCoinTick();
   applyOrientation();
 }
 function endGame(reason){
@@ -1069,6 +1131,7 @@ function endGame(reason){
   overReason = reason;
   overT = 0; overCool = 0.6;
   if(mode === 'endless' && score > best){ best = score; newBest = true; lsSet('fruitstorm.best', String(best)); }
+  if(reason !== 'bomb') sfxFail();
   if(mode === 'endless'){
     coinsWon = earnCoins(false, 0, Math.floor(elapsed/15) + showerCoins);
     if(elapsed > bestTime){ bestTime = elapsed; lsSet('fruitstorm.besttime', String(Math.round(bestTime))); }
@@ -2068,6 +2131,8 @@ window.KURA = {
   get shield(){ return shield; },
   get powerLabel(){ return pl ? pl.txt : null; },
   get coinsWon(){ return coinsWon; },
+  get lastSfx(){ return lastSfx; },
+  set lastSfx(v){ lastSfx = v; },
   get showerCoins(){ return showerCoins; },
   get showerT(){ return showerT; },
   spawnCoin: spawnCoin,
